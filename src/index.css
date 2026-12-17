@@ -1,0 +1,108 @@
+@import "tailwindcss";
+@import "@fontsource/barlow-semi-condensed/400.css";
+@import "@fontsource/barlow-semi-condensed/500.css";
+@import "@fontsource/barlow-semi-condensed/600.css";
+
+/* NEXUS Designsystem – Tokens. Statusfarben sind reserviert und werden nie als Serienfarbe benutzt. */
+@theme {
+  --color-bg: #070d18;
+  --color-bg2: #0d1728;
+  --color-card: #111e31;
+  --color-raise: #16263e;
+  --color-line: rgb(126 160 214 / 0.16);
+  --color-line2: rgb(126 160 214 / 0.28);
+  --color-primary: #2389ff;
+  --color-cyan: #20c8e8;
+  --color-ok: #17c98b;
+  --color-warn: #f5a623;
+  --color-danger: #f04452;
+  --color-maint: #6f8fc4;
+  --color-ink: #f3f6fc;
+  --color-mute: #91a0b7;
+  --color-dim: #5f6f89;
+  /* Kanalfarben (validiert gegen den Kartenhintergrund, CVD-sicher in dieser Reihenfolge) */
+  --color-online: #2389ff;
+  --color-store: #e24d8b;
+  --color-returns: #9887ef;
+  --color-transfer: #00a888;
+  --font-sans: "Barlow Semi Condensed", "Segoe UI", system-ui, sans-serif;
+  --radius-panel: 14px;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 600px at 12% -10%, rgb(35 137 255 / 0.13), transparent 60%),
+    radial-gradient(900px 520px at 100% 0%, rgb(32 200 232 / 0.07), transparent 60%),
+    radial-gradient(900px 600px at 0% 100%, rgb(35 137 255 / 0.08), transparent 60%),
+    var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+* { scrollbar-width: thin; scrollbar-color: rgb(126 160 214 / 0.3) transparent; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-cyan); outline-offset: 2px; border-radius: 6px; }
+
+@layer components {
+  .panel {
+    position: relative;
+    border-radius: var(--radius-panel);
+    border: 1px solid var(--color-line);
+    background: linear-gradient(180deg, rgb(19 33 54 / 0.82), rgb(12 22 38 / 0.82));
+    backdrop-filter: blur(14px);
+    box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 32px -18px rgb(0 0 0 / 0.8);
+  }
+  .glass {
+    border: 1px solid var(--color-line);
+    background: rgb(9 17 30 / 0.78);
+    backdrop-filter: blur(10px);
+  }
+  .label { color: var(--color-mute); font-size: 12.5px; }
+  .value-xl { font-size: 30px; font-weight: 600; line-height: 1.05; letter-spacing: 0.01em; }
+  .value-lg { font-size: 22px; font-weight: 600; line-height: 1.1; }
+  .tnum { font-variant-numeric: tabular-nums; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px;
+    border-radius: 8px; border: 1px solid var(--color-line2); background: rgb(22 38 62 / 0.7);
+    font-size: 13px; font-weight: 500; white-space: nowrap; transition: background 0.15s, border-color 0.15s;
+  }
+  .btn:hover:not(:disabled) { background: rgb(35 137 255 / 0.18); border-color: rgb(35 137 255 / 0.6); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: #3f99ff; }
+  .btn-danger { border-color: rgb(240 68 82 / 0.55); color: #ff8b95; }
+  .btn-danger:hover:not(:disabled) { background: rgb(240 68 82 / 0.16); border-color: var(--color-danger); }
+  .btn-on { background: rgb(35 137 255 / 0.22); border-color: var(--color-primary); color: #cfe5ff; }
+  .icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 1px solid transparent; color: var(--color-mute); }
+  .icon-btn:hover { color: var(--color-ink); background: rgb(126 160 214 / 0.12); }
+  .row-hover { transition: background 0.12s; }
+  .row-hover:hover { background: rgb(126 160 214 / 0.08); }
+  .tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tbl th { text-align: left; font-weight: 500; color: var(--color-mute); padding: 7px 10px; border-bottom: 1px solid var(--color-line); white-space: nowrap; position: sticky; top: 0; background: #101c2f; z-index: 1; }
+  .tbl td { padding: 7px 10px; border-bottom: 1px solid rgb(126 160 214 / 0.08); white-space: nowrap; }
+  .tbl tr.clickable { cursor: pointer; }
+  .tbl tr.clickable:hover td { background: rgb(126 160 214 / 0.07); }
+  .tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .input {
+    height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--color-line2);
+    background: rgb(9 17 30 / 0.8); color: var(--color-ink); font: inherit; font-size: 13px;
+  }
+  select.input { padding-right: 26px; }
+  .scroll-y { overflow-y: auto; min-height: 0; }
+}
+
+@keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+.pulse { animation: pulse-soft 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+
+/* Laptop: etwas kompaktere Grundschrift, damit der Leitstand ohne Scrollen passt. */
+@media (max-height: 820px), (max-width: 1500px) {
+  body { font-size: 13px; }
+  .value-xl { font-size: 25px; }
+  .value-lg { font-size: 19px; }
+}

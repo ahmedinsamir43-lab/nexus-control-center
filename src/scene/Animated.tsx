@@ -1,0 +1,369 @@
+/**
+ * Bewegte Anlagenteile: AutoStore-Roboter, Regalbediengeräte, Hängeware, Stapler, FTS, Sorterschalen.
+ * Jede Animation liest den Anlagenstatus direkt aus dem Store – eine gestörte Einheit bleibt stehen.
+ */
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import * as THREE from 'three';
+import type { EquipmentDef, Status } from '../domain/types';
+import { STATUS_COLOR } from '../lib/colors';
+import { useNexus } from '../store/useNexus';
+import { SC, prng, railLoops } from './geometry';
+import { isClick, noRaycast, setCursor } from './primitives';
+
+const statusOf = (id: string): Status => useNexus.getState().sim.assets[id]?.status ?? 'ok';
+const utilOf = (id: string): number => useNexus.getState().sim.assets[id]?.utilization ?? 0.8;
+const stopped = (id: string) => {
+  const s = statusOf(id);
+  return s === 'critical' || s === 'maintenance';
+};
+
+const dummy = new THREE.Object3D();
+const tmpColor = new THREE.Color();
+
+interface UnitProps {
+  e: EquipmentDef;
+  tint: number;
+  /** Einheiten sind anklickbar, sobald ihre Anlage ausgewählt ist. */
+  interactive: boolean;
+  selectedComponent: string | null;
+  onSelect: (componentId: string) => void;
+}
+
+function unitHandlers(interactive: boolean, id: string, onSelect: (id: string) => void) {
+  if (!interactive) return { raycast: noRaycast };
+  return {
+    onClick: (ev: ThreeEvent<MouseEvent>) => {
+      if (!isClick(ev)) return;
+      ev.stopPropagation();
+      onSelect(id);
+    },
+    onPointerOver: (ev: ThreeEvent<PointerEvent>) => { ev.stopPropagation(); setCursor(true); },
+    onPointerOut: () => setCursor(false),
+  };
+}
+
+/** Statuslicht einer Einheit: Cyan im Normalbetrieb, sonst Statusfarbe. */
+function Beacon({ id, y, selected }: { id: string; y: number; selected: boolean }) {
+  const ref = useRef<THREE.MeshBasicMaterial>(null);
+  useFrame(({ clock }) => {
+    const m = ref.current;
+    if (!m) return;
+    const st = statusOf(id);
+    m.color.set(selected ? '#ffffff' : st === 'ok' ? SC.glow : STATUS_COLOR[st]);
+    m.opacity = st === 'critical' ? 0.55 + 0.45 * Math.sin(clock.elapsedTime * 6) : 1;
+  });
+  return (
+    <mesh position={[0, y, 0]} raycast={noRaycast}>
+      <boxGeometry args={[0.34, 0.12, 0.34]} />
+      <meshBasicMaterial ref={ref} transparent toneMapped={false} />
+    </mesh>
+  );
+}
+
+/* ---------- AutoStore-Roboter ---------- */
+
+export function Robots({ e, tint, interactive, selectedComponent, onSelect }: UnitProps) {
+  const groups = useRef<(THREE.Group | null)[]>([]);
+  const state = useMemo(
+    () => e.components.map((c, i) => {
+      const r = prng(100 + i * 17);
+      return { home: c.pos, x: c.pos[0], z: c.pos[2], tx: c.pos[0], tz: c.pos[2], wait: r() * 2, r, axis: 0 };
+    }),
+    [e],
+  );
+  useFrame((_, dt) => {
+    const d = Math.min(dt, 0.1);
+    state.forEach((s, i) => {
+      const g = groups.current[i];
+      if (!g) return;
+      const id = e.components[i].id;
+      if (!stopped(id)) {
+        if (s.wait > 0) s.wait -= d;
+        else {
+          const speed = 3.2;
+          const dx = s.tx - s.x;
+          const dz = s.tz - s.z;
+          if (Math.abs(dx) > 0.02 && s.axis === 0) s.x += Math.sign(dx) * Math.min(Math.abs(dx), speed * d);
+          else if (Math.abs(dz) > 0.02) { s.axis = 1; s.z += Math.sign(dz) * Math.min(Math.abs(dz), speed * d); }
+          else {
+            // Neues Ziel auf dem Raster rund um die Heimatzelle, kurze Pause für den Behälterhub.
+            s.axis = 0;
+            s.wait = 0.6 + s.r() * 1.6;
+            s.tx = Math.round(s.home[0] + (s.r() - 0.5) * 9) + 0.5;
+            s.tz = Math.round(s.home[2] + (s.r() - 0.5) * 7) + 0.5;
+            s.tx = Math.min(e.pos[0] + e.size[0] / 2 - 0.5, Math.max(e.pos[0] - e.size[0] / 2 + 0.5, s.tx));
+            s.tz = Math.min(e.pos[2] + e.size[2] / 2 - 0.5, Math.max(e.pos[2] - e.size[2] / 2 + 0.5, s.tz));
+          }
+        }
+      }
+      g.position.set(s.x, s.home[1], s.z);
+    });
+  });
+  const body = useMemo(() => new THREE.Color(SC.person).multiplyScalar(tint), [tint]);
+  return (
+    <>
+      {e.components.map((c, i) => (
+        <group key={c.id} ref={(g) => { groups.current[i] = g; }} position={c.pos}>
+          <mesh {...unitHandlers(interactive, c.id, onSelect)}>
+            <boxGeometry args={[0.86, 0.5, 0.86]} />
+            <meshStandardMaterial color={body} roughness={0.5} metalness={0.2} />
+          </mesh>
+          <Beacon id={c.id} y={0.31} selected={selectedComponent === c.id} />
+          {selectedComponent === c.id && (
+            <mesh position={[0, -0.2, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noRaycast}>
+              <ringGeometry args={[0.9, 1.05, 32]} />
+              <meshBasicMaterial color="#20c8e8" toneMapped={false} side={THREE.DoubleSide} />
+            </mesh>
+          )}
+        </group>
+      ))}
+    </>
+  );
+}
+
+/* ---------- Regalbediengerät im AKL ---------- */
+
+export function Crane({ e, tint, interactive, selectedComponent, onSelect }: UnitProps) {
+  const mast = useRef<THREE.Group>(null);
+  const carriage = useRef<THREE.Group>(null);
+  const crane = e.components.find((c) => c.kind === 'crane');
+  const phase = useMemo(() => e.pos[0] * 0.7, [e]);
+  const pos = useRef({ z: 0, y: 0, t: phase });
+  useFrame((_, dt) => {
+    if (!mast.current || !carriage.current || !crane) return;
+    if (!stopped(crane.id)) pos.current.t += Math.min(dt, 0.1) * (0.5 + utilOf(e.id) * 0.5);
+    const t = pos.current.t;
+    mast.current.position.z = e.pos[2] + Math.sin(t * 0.42) * e.size[2] * 0.44;
+    carriage.current.position.y = e.size[1] * (0.5 + Math.sin(t * 0.9 + 1.3) * 0.42);
+  });
+  if (!crane) return null;
+  const steel = new THREE.Color(SC.steelLight).multiplyScalar(tint);
+  return (
+    <group ref={mast} position={[e.pos[0], 0, e.pos[2]]}>
+      <mesh position={[0, e.size[1] / 2, 0]} {...unitHandlers(interactive, crane.id, onSelect)}>
+        <boxGeometry args={[0.36, e.size[1], 0.7]} />
+        <meshStandardMaterial color={steel} roughness={0.5} metalness={0.3} />
+      </mesh>
+      <mesh position={[0, 0.3, 0]} raycast={noRaycast}>
+        <boxGeometry args={[0.9, 0.5, 2]} />
+        <meshStandardMaterial color={steel} roughness={0.5} metalness={0.3} />
+      </mesh>
+      <group ref={carriage}>
+        <mesh raycast={noRaycast}>
+          <boxGeometry args={[2.3, 0.4, 0.9]} />
+          <meshStandardMaterial color={new THREE.Color(SC.tote[1]).multiplyScalar(tint)} roughness={0.6} />
+        </mesh>
+        <Beacon id={crane.id} y={0.3} selected={selectedComponent === crane.id} />
+      </group>
+    </group>
+  );
+}
+
+/* ---------- Hängeware auf Schienenschleifen ---------- */
+
+export function Garments({ e, tint }: { e: EquipmentDef; tint: number }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const loops = useMemo(() => railLoops(e), [e]);
+  const items = useMemo(() => {
+    const r = prng(e.pos[0] * 13 + 5);
+    const out: { loop: number; s: number; h: number; c: string }[] = [];
+    loops.forEach((lp, li) => {
+      const per = 2 * (lp.x1 - lp.x0 + lp.z1 - lp.z0);
+      const spacing = e.id === 'hg-sorter' ? 1.1 : 0.62;
+      const n = Math.floor(per / spacing);
+      for (let i = 0; i < n; i++) {
+        if (r() < 0.14) continue;
+        out.push({ loop: li, s: (i / n) * per, h: 0.9 + r() * 0.5, c: SC.garment[Math.floor(r() * SC.garment.length)] });
+      }
+    });
+    return out;
+  }, [e, loops]);
+  useLayoutEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    items.forEach((it, i) => m.setColorAt(i, tmpColor.set(it.c)));
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }, [items]);
+  const travel = useRef(0);
+  useFrame((_, dt) => {
+    const m = ref.current;
+    if (!m) return;
+    if (!stopped(e.id)) travel.current += Math.min(dt, 0.1) * (e.id === 'hg-sorter' ? 2.2 : 0.7) * (0.4 + utilOf(e.id));
+    items.forEach((it, i) => {
+      const lp = loops[it.loop];
+      const w = lp.x1 - lp.x0;
+      const d = lp.z1 - lp.z0;
+      const per = 2 * (w + d);
+      let s = (it.s + travel.current * (it.loop % 2 ? -1 : 1)) % per;
+      if (s < 0) s += per;
+      let x: number;
+      let z: number;
+      let alongX: boolean;
+      if (s < w) { x = lp.x0 + s; z = lp.z0; alongX = true; }
+      else if (s < w + d) { x = lp.x1; z = lp.z0 + (s - w); alongX = false; }
+      else if (s < 2 * w + d) { x = lp.x1 - (s - w - d); z = lp.z1; alongX = true; }
+      else { x = lp.x0; z = lp.z1 - (s - 2 * w - d); alongX = false; }
+      dummy.position.set(x, lp.y - 0.12 - it.h / 2, z);
+      dummy.scale.set(alongX ? 0.09 : 0.55, it.h, alongX ? 0.55 : 0.09);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+    });
+    m.instanceMatrix.needsUpdate = true;
+  });
+  const tintColor = useMemo(() => new THREE.Color(tint, tint, tint), [tint]);
+  return (
+    <instancedMesh key={items.length} ref={ref} args={[undefined, undefined, items.length]} frustumCulled={false} raycast={noRaycast}>
+      <boxGeometry />
+      <meshStandardMaterial color={tintColor} roughness={0.85} />
+    </instancedMesh>
+  );
+}
+
+/* ---------- Stapler ---------- */
+
+export function Forklifts({ e, tint, interactive, selectedComponent, onSelect }: UnitProps) {
+  const groups = useRef<(THREE.Group | null)[]>([]);
+  const t = useRef(e.components.map((_, i) => i * 2.1));
+  useFrame((_, dt) => {
+    e.components.forEach((c, i) => {
+      const g = groups.current[i];
+      if (!g) return;
+      if (!stopped(c.id)) t.current[i] += Math.min(dt, 0.1) * 0.45;
+      const phase = t.current[i];
+      const off = Math.sin(phase) * 4.2;
+      g.position.set(c.pos[0] + off, 0, c.pos[2] + Math.sin(phase * 0.5) * 0.6);
+      g.rotation.y = Math.cos(phase) >= 0 ? 0 : Math.PI;
+    });
+  });
+  const yellow = new THREE.Color('#c9a227').multiplyScalar(tint);
+  const dark = new THREE.Color(SC.steelDark).multiplyScalar(tint);
+  const load = new THREE.Color(SC.carton[0]).multiplyScalar(tint);
+  return (
+    <>
+      {e.components.map((c, i) => (
+        <group key={c.id} ref={(g) => { groups.current[i] = g; }} position={c.pos}>
+          <mesh position={[0, 0.65, 0]} {...unitHandlers(interactive, c.id, onSelect)}>
+            <boxGeometry args={[1.7, 0.9, 1.1]} />
+            <meshStandardMaterial color={yellow} roughness={0.6} />
+          </mesh>
+          <mesh position={[-0.2, 1.5, 0]} raycast={noRaycast}>
+            <boxGeometry args={[0.9, 0.9, 1]} />
+            <meshStandardMaterial color={dark} roughness={0.6} />
+          </mesh>
+          <mesh position={[1, 1.2, 0]} raycast={noRaycast}>
+            <boxGeometry args={[0.14, 2.4, 0.9]} />
+            <meshStandardMaterial color={dark} roughness={0.5} metalness={0.3} />
+          </mesh>
+          <mesh position={[1.75, 0.75, 0]} raycast={noRaycast}>
+            <boxGeometry args={[1.2, 1, 1.1]} />
+            <meshStandardMaterial color={load} roughness={0.9} />
+          </mesh>
+          <Beacon id={c.id} y={2.02} selected={selectedComponent === c.id} />
+        </group>
+      ))}
+    </>
+  );
+}
+
+/* ---------- Fahrerlose Transportfahrzeuge ---------- */
+
+/** Fahrkurs der FTS: durch die Gänge zwischen Einlagerung, Kommissionierung und Retouren. */
+const AGV_PATH: [number, number][] = [[-37, 2], [-27, 2], [-27, 15], [7, 15], [7, 8]];
+const AGV_LEN = AGV_PATH.slice(1).map((p, i) => Math.hypot(p[0] - AGV_PATH[i][0], p[1] - AGV_PATH[i][1]));
+const AGV_TOTAL = AGV_LEN.reduce((a, c) => a + c, 0);
+
+export function Agvs({ e, tint, interactive, selectedComponent, onSelect }: UnitProps) {
+  const units = useMemo(() => e.components.filter((c) => c.kind === 'robot'), [e]);
+  const groups = useRef<(THREE.Group | null)[]>([]);
+  const t = useRef(units.map((_, i) => (i * AGV_TOTAL * 2) / units.length));
+  useFrame((_, dt) => {
+    units.forEach((c, i) => {
+      const g = groups.current[i];
+      if (!g) return;
+      if (!stopped(c.id)) t.current[i] += Math.min(dt, 0.1) * 2.4;
+      // Pendelfahrt: hin und zurück entlang des Kurses.
+      let s = t.current[i] % (AGV_TOTAL * 2);
+      const back = s > AGV_TOTAL;
+      if (back) s = AGV_TOTAL * 2 - s;
+      let k = 0;
+      while (k < AGV_LEN.length - 1 && s > AGV_LEN[k]) { s -= AGV_LEN[k]; k++; }
+      const a = AGV_PATH[k];
+      const b2 = AGV_PATH[k + 1];
+      const f = Math.min(1, s / AGV_LEN[k]);
+      g.position.set(a[0] + (b2[0] - a[0]) * f, 0, a[1] + (b2[1] - a[1]) * f);
+      g.rotation.y = Math.abs(b2[0] - a[0]) > Math.abs(b2[1] - a[1]) ? 0 : Math.PI / 2;
+    });
+  });
+  const body = new THREE.Color('#3b4f6e').multiplyScalar(tint);
+  const load = new THREE.Color(SC.tote[0]).multiplyScalar(tint);
+  return (
+    <>
+      {units.map((c, i) => (
+        <group key={c.id} ref={(g) => { groups.current[i] = g; }} position={c.pos}>
+          <mesh position={[0, 0.25, 0]} {...unitHandlers(interactive, c.id, onSelect)}>
+            <boxGeometry args={[1.5, 0.36, 1]} />
+            <meshStandardMaterial color={body} roughness={0.5} metalness={0.3} />
+          </mesh>
+          <mesh position={[0, 0.68, 0]} raycast={noRaycast}>
+            <boxGeometry args={[0.9, 0.5, 0.7]} />
+            <meshStandardMaterial color={load} roughness={0.7} />
+          </mesh>
+          <Beacon id={c.id} y={0.46} selected={selectedComponent === c.id} />
+        </group>
+      ))}
+    </>
+  );
+}
+
+/* ---------- Schalen auf dem Versandsorter ---------- */
+
+export function SorterCarriers({ e, tint }: { e: EquipmentDef; tint: number }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const w = e.size[0];
+  const d = e.size[2];
+  const per = 2 * (w + d);
+  const n = Math.floor(per / 1.5);
+  const loaded = useMemo(() => {
+    const r = prng(99);
+    return Array.from({ length: n }, () => r() < 0.72);
+  }, [n]);
+  useLayoutEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    loaded.forEach((l, i) => m.setColorAt(i, tmpColor.set(l ? SC.carton[i % SC.carton.length] : SC.steelLight)));
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }, [loaded]);
+  const travel = useRef(0);
+  useFrame((_, dt) => {
+    const m = ref.current;
+    if (!m) return;
+    if (!stopped(e.id)) travel.current += Math.min(dt, 0.1) * 4.2 * (0.4 + utilOf(e.id) * 0.7);
+    const x0 = e.pos[0] - w / 2;
+    const z0 = e.pos[2] - d / 2;
+    for (let i = 0; i < n; i++) {
+      const s = ((i / n) * per + travel.current) % per;
+      let x: number;
+      let z: number;
+      if (s < w) { x = x0 + s; z = z0; }
+      else if (s < w + d) { x = x0 + w; z = z0 + (s - w); }
+      else if (s < 2 * w + d) { x = x0 + w - (s - w - d); z = z0 + d; }
+      else { x = x0; z = z0 + d - (s - 2 * w - d); }
+      const h = loaded[i] ? 0.42 : 0.08;
+      dummy.position.set(x, 1.22 + h / 2, z);
+      dummy.scale.set(0.8, h, 0.8);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+  });
+  const tintColor = useMemo(() => new THREE.Color(tint, tint, tint), [tint]);
+  return (
+    <instancedMesh key={n} ref={ref} args={[undefined, undefined, n]} frustumCulled={false} raycast={noRaycast}>
+      <boxGeometry />
+      <meshStandardMaterial color={tintColor} roughness={0.8} />
+    </instancedMesh>
+  );
+}
