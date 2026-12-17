@@ -19,6 +19,13 @@ npm run preview    # Build lokal ansehen
 
 Benötigt Node.js ≥ 20. Der Build ist statisch (relative Pfade) und läuft ohne Server-Backend.
 
+### Veröffentlichung (GitHub Pages)
+
+Der Workflow `.github/workflows/deploy-pages.yml` testet und baut die App bei jedem Push auf `main` und
+veröffentlicht `dist/` auf GitHub Pages: <https://ahmedinsamir43-lab.github.io/nexus-control-center/>.
+Einmalig im Repository unter **Settings → Pages → Build and deployment → Source** „GitHub Actions“ wählen.
+Manuell starten lässt sich der Workflow unter **Actions → Deploy auf GitHub Pages → Run workflow**.
+
 ## Funktionsumfang
 
 | Ansicht (Hash) | Inhalt |
