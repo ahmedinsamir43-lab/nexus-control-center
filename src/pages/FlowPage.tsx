@@ -2,17 +2,21 @@
  * Material Flow: Warenfluss durch das Distributionszentrum verfolgen –
  * Filter je Flussart, Zeitregler (live / Rückblick / historische Simulation) und Streckenverfolgung.
  */
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, ChevronRight, History, Pause, Play, Route as RouteIcon, Workflow, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronRight, GripHorizontal, History, Pause, Play, Route as RouteIcon, Workflow, X } from 'lucide-react';
 import { LineChart } from '../components/charts';
+import { FlowBoard } from '../components/flow/FlowBoard';
+import { ProcessChains } from '../components/flow/ProcessChains';
+import { ShiftUtilChart } from '../components/flow/ShiftUtilChart';
 import { TwinView } from '../components/twin/TwinView';
 import { Chip, DemoTag, Legend, Panel, Segmented, StatusDot, cx } from '../components/ui';
-import { FLOW_LABEL, MAIN_PROCESS, NODE_BY_ID, RETURNS_PROCESS, TRACE_NODES, findRoute } from '../data/flows';
+import { FLOW_LABEL, NODE_BY_ID, TRACE_NODES, findRoute } from '../data/flows';
 import { ZONE_BY_ID } from '../data/layout';
-import { STATUS_RANK, type ZoneView } from '../domain/selectors';
+import type { ZoneView } from '../domain/selectors';
 import type { FlowClass, FlowState, Status, TimeMode, ZoneId } from '../domain/types';
 import { C, CHANNEL_COLOR, FLOW_COLOR } from '../lib/colors';
-import { fmtDateTime, fmtDuration, fmtInt, fmtPct, fmtTime } from '../lib/format';
+import { fmtDateTime, fmtDuration, fmtInt, fmtTime } from '../lib/format';
+import { useSize } from '../lib/useSize';
 import { edgeState } from '../scene/FlowLayer';
 import { currentFlowFrame, useNexus, windowSnapshots } from '../store/useNexus';
 
@@ -27,6 +31,7 @@ const TIME_OPTIONS: { value: TimeMode; label: string; title: string }[] = [
 const STATE_LABEL: Record<FlowState, string> = { normal: 'läuft normal', active: 'läuft normal', high: 'verzögert', blocked: 'blockiert' };
 const STATE_STATUS: Record<FlowState, Status> = { normal: 'ok', active: 'ok', high: 'warn', blocked: 'critical' };
 
+
 /** Verweildauer an einer Station inklusive Rückstau (Minuten). */
 function dwellMin(nodeId: string, views: Record<ZoneId, ZoneView>): { base: number; wait: number } {
   const n = NODE_BY_ID[nodeId];
@@ -36,31 +41,66 @@ function dwellMin(nodeId: string, views: Record<ZoneId, ZoneView>): { base: numb
   return { base: n.dwellMin, wait: n.dwellMin > 0 ? overload + queue * 0.6 : 0 };
 }
 
-function ProcessChain({ title, steps, views, onSelect }: { title: string; steps: typeof MAIN_PROCESS; views: Record<ZoneId, ZoneView>; onSelect: (zone: ZoneId) => void }) {
+/* ---------- Höhe des 3D-Modells per Ziehgriff ---------- */
+
+const TWIN_KEY = 'nexus.flowTwinHeight';
+const TWIN_MIN = 260;
+/** Abstand zwischen 3D-Modell und Prozessketten inklusive Ziehgriff. */
+const HANDLE_SPACE = 24;
+
+function readTwinHeight(): number | null {
+  try {
+    const v = Number(localStorage.getItem(TWIN_KEY));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Waagrechter Ziehgriff: ziehen ändert die Höhe, Pfeiltasten in Schritten, Doppelklick setzt zurück. */
+function HeightHandle({ height, min, max, onResize, onReset }: { height: number; min: number; max: number; onResize: (h: number) => void; onReset: () => void }) {
+  const drag = useRef<{ y: number; h: number } | null>(null);
+  const [active, setActive] = useState(false);
+  const end = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    drag.current = null;
+    setActive(false);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
   return (
-    <div className="min-w-0">
-      <div className="label mb-1">{title} · Auslastung je Station</div>
-      <ol className="flex items-stretch gap-1 overflow-x-auto pb-1">
-        {steps.map((s, i) => {
-          const worst = s.zones.reduce<Status>((w, z) => (STATUS_RANK[views[z].st] < STATUS_RANK[w] ? views[z].st : w), 'ok');
-          const util = Math.max(...s.zones.map((z) => views[z].u));
-          return (
-            <li key={s.step} className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onSelect(NODE_BY_ID[s.node].zone)}
-                className="row-hover flex h-full flex-col rounded-lg border border-line px-2.5 py-1 text-left"
-                style={{ borderColor: worst === 'ok' ? undefined : worst === 'critical' ? 'rgb(240 68 82 / 0.6)' : 'rgb(245 166 35 / 0.6)' }}
-                title={`${s.step}: Auslastung ${fmtPct(util * 100, 0)} – im 3D-Modell anzeigen`}
-              >
-                <span className="flex items-center gap-1.5 whitespace-nowrap text-[13px] font-medium"><StatusDot status={worst} pulse size={8} />{s.step}</span>
-                <span className="label tnum whitespace-nowrap pl-[14px]">{fmtPct(util * 100, 0)}</span>
-              </button>
-              {i < steps.length - 1 && <ArrowRight className="size-3.5 shrink-0 text-dim" aria-hidden />}
-            </li>
-          );
-        })}
-      </ol>
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Höhe des 3D-Modells"
+      aria-valuemin={Math.round(min)}
+      aria-valuemax={Math.round(max)}
+      aria-valuenow={Math.round(height)}
+      tabIndex={0}
+      title="Ziehen, um das 3D-Modell größer oder kleiner zu machen. Pfeiltasten: in Schritten. Doppelklick: Standardhöhe."
+      className="group relative -my-2 flex h-4 shrink-0 cursor-row-resize touch-none select-none items-center justify-center"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { y: e.clientY, h: height };
+        setActive(true);
+      }}
+      onPointerMove={(e) => { if (drag.current) onResize(drag.current.h + e.clientY - drag.current.y); }}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onDoubleClick={onReset}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 96 : 32;
+        if (e.key === 'ArrowUp') { e.preventDefault(); onResize(height - step); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); onResize(height + step); }
+        else if (e.key === 'Home') { e.preventDefault(); onResize(min); }
+        else if (e.key === 'End') { e.preventDefault(); onResize(max); }
+      }}
+    >
+      <span className={cx('absolute inset-x-2 top-1/2 h-px -translate-y-1/2 transition-colors', active ? 'bg-primary' : 'bg-line group-hover:bg-primary/70')} aria-hidden />
+      <span className={cx('relative flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-px text-[11.5px] transition-colors', active ? 'border-primary text-ink' : 'border-line2 text-mute group-hover:border-primary/70 group-hover:text-ink')}>
+        <GripHorizontal className="size-3.5" aria-hidden /> Höhe ziehen
+      </span>
     </div>
   );
 }
@@ -74,6 +114,15 @@ export default function FlowPage() {
   const ensureScenario = useNexus((s) => s.ensureScenario);
   const selectZone = useNexus((s) => s.selectZone);
   const selectAsset = useNexus((s) => s.selectAsset);
+  const reports = useNexus((s) => s.reports);
+  const selection = useNexus((s) => s.selection);
+  const selectedZone = selection.level === 'site' ? null : selection.zone;
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [boardZone, setBoardZone] = useState<ZoneId | null>(null);
+  const twinRef = useRef<HTMLDivElement>(null);
+  const [colRef, col] = useSize<HTMLDivElement>();
+  const [chainRef, chain] = useSize<HTMLDivElement>();
+  const [twinPref, setTwinPref] = useState<number | null>(readTwinHeight);
   const [from, setFrom] = useState('we');
   const [to, setTo] = useState('ship');
   const [progress, setProgress] = useState(0);
@@ -101,6 +150,28 @@ export default function FlowPage() {
     if (mode === 'sim') ensureScenario();
     setFlow({ timeMode: mode, cursor: mode === 'live' ? 1 : 0, playing: mode !== 'live' });
   };
+
+  // Bereich bzw. Anlage im 3D-Modell öffnen und das Modell in den Blick holen.
+  const showIn3D = (zone: ZoneId, assetId?: string) => {
+    setBoardOpen(false);
+    if (assetId) selectAsset(assetId);
+    else selectZone(zone);
+    twinRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+  const closeBoard = useCallback(() => setBoardOpen(false), []);
+
+  // Höhe des 3D-Modells: Standard = 3D-Modell und Prozessketten füllen gemeinsam die Spalte, wie in der ersten Fassung.
+  const twinMax = Math.max(TWIN_MIN, col.height - 48);
+  // Mindestens die halbe Spalte, damit das Modell auch auf kleinen Bildschirmen gut sichtbar bleibt.
+  const twinAuto = Math.max(TWIN_MIN, col.height * 0.5, col.height - chain.height - HANDLE_SPACE);
+  const twinHeight = Math.min(twinMax, Math.max(TWIN_MIN, twinPref ?? twinAuto));
+  const resizeTwin = (h: number) => setTwinPref(Math.min(twinMax, Math.max(TWIN_MIN, Math.round(h))));
+  useEffect(() => {
+    try {
+      if (twinPref === null) localStorage.removeItem(TWIN_KEY);
+      else localStorage.setItem(TWIN_KEY, String(twinPref));
+    } catch { /* Speicher nicht verfügbar */ }
+  }, [twinPref]);
 
   const route = useMemo(() => (flow.trace ? findRoute(flow.trace.from, flow.trace.to) : null), [flow.trace]);
   const candidate = useMemo(() => findRoute(from, to), [from, to]);
@@ -140,13 +211,32 @@ export default function FlowPage() {
 
   return (
     <div className="flex h-full gap-3 p-3">
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <TwinView title="Material Flow – Warenfluss im Distributionszentrum" showFlow className="min-h-0 flex-1" onTraceProgress={setProgress} />
-        <Panel className="shrink-0" bodyClassName="!pt-3 flex flex-col gap-2.5">
-          <ProcessChain title="Hauptprozess" steps={MAIN_PROCESS} views={frame.zones} onSelect={selectZone} />
-          <ProcessChain title="Retourenprozess" steps={RETURNS_PROCESS} views={frame.zones} onSelect={selectZone} />
-        </Panel>
+      <div ref={colRef} className="scroll-y flex min-w-0 flex-1 flex-col gap-3">
+        <div ref={twinRef} className="shrink-0 scroll-mt-3" style={{ height: col.height > 0 ? twinHeight : undefined }}>
+          <TwinView title="Material Flow – Warenfluss im Distributionszentrum" showFlow className={col.height > 0 ? 'h-full' : 'h-[60vh]'} onTraceProgress={setProgress} />
+        </div>
+        <HeightHandle height={twinHeight} min={TWIN_MIN} max={twinMax} onResize={resizeTwin} onReset={() => setTwinPref(null)} />
+        <div ref={chainRef} className="shrink-0">
+          <ProcessChains views={frame.zones} live={frame.live} time={frame.t} selected={selectedZone} onSelect={(z) => showIn3D(z)} onOpenBoard={() => setBoardOpen(true)} />
+        </div>
+        <ShiftUtilChart className="shrink-0" sim={sim} reports={reports} selected={selectedZone} onSelect={(z) => showIn3D(z)} />
       </div>
+
+      {boardOpen && (
+        <FlowBoard
+          sim={sim}
+          views={frame.zones}
+          live={frame.live}
+          time={frame.t}
+          filters={flow.filters}
+          route={route}
+          routeAt={current?.toRow.id ?? null}
+          selected={boardZone}
+          onSelect={setBoardZone}
+          onShow3D={showIn3D}
+          onClose={closeBoard}
+        />
+      )}
 
       <div className="scroll-y flex w-[400px] shrink-0 flex-col gap-3 max-[1500px]:w-[340px]">
         <Panel title="Zeitraum" icon={<History />} action={<DemoTag />} className="shrink-0">

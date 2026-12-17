@@ -215,29 +215,52 @@ export interface BarDatum {
   values: number[];
 }
 
+/** Teilt eine Beschriftung, die nicht in eine Zeile passt, an Leer- oder Bindestrich in zwei Zeilen. */
+function wrapLabel(label: string, maxChars: number): string[] {
+  if (label.length <= maxChars) return [label];
+  const cuts = [...label.matchAll(/[ -]/g)].map((m) => m.index!);
+  if (!cuts.length) return [label];
+  const best = cuts.reduce((a, b) => (Math.abs(b - label.length / 2) < Math.abs(a - label.length / 2) ? b : a));
+  const hyphen = label[best] === '-';
+  return [label.slice(0, best + (hyphen ? 1 : 0)), label.slice(best + 1)];
+}
+
 export function BarChart({
-  data, series, height = 180, format = fmtInt, className, highlight, yMax,
+  data, series, height = 180, format = fmtInt, axisFormat = fmtCompact, className, highlight, yMax, refLine, onSelect,
 }: {
   data: BarDatum[];
   series: { name: string; color: string }[];
   height?: number;
   format?: (v: number) => string;
+  /** Beschriftung der Y-Achse. */
+  axisFormat?: (v: number) => string;
   className?: string;
   /** Index des hervorgehobenen Balkens (z. B. aktuelle Stunde). */
   highlight?: number;
   yMax?: number;
+  /** Waagrechte Grenzlinie, z. B. eine Warnschwelle. */
+  refLine?: { value: number; label: string; color?: string };
+  /** Klick auf eine Balkengruppe. */
+  onSelect?: (index: number) => void;
 }) {
   const [ref, { width }] = useSize<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const pad = { l: 46, r: 6, t: 8, b: 22 };
-  const max = yMax ?? Math.max(1, ...data.flatMap((d) => d.values)) * 1.08;
+  const charW = 6.4;
+  const bandGuess = Math.max(1, width - 52) / Math.max(1, data.length);
+  // Volle Namen; passen sie nicht in ihre Spalte, werden sie zweizeilig gesetzt (keine Abkürzungen).
+  const twoLines = data.some((d) => d.label.length * charW > bandGuess - 6);
+  const pad = { l: 46, r: 6, t: refLine ? 18 : 8, b: twoLines ? 36 : 22 };
+  const max = yMax ?? Math.max(1, ...data.flatMap((d) => d.values), refLine?.value ?? 0) * 1.08;
   const iw = Math.max(1, width - pad.l - pad.r);
   const ih = Math.max(1, height - pad.t - pad.b);
   const band = iw / Math.max(1, data.length);
   const groupW = Math.min(band - 4, series.length * 16 + (series.length - 1) * 2);
   const barW = Math.max(2, (groupW - (series.length - 1) * 2) / series.length);
   const Y = (v: number) => pad.t + (1 - v / max) * ih;
-  const every = Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(iw / 44))));
+  const maxChars = Math.max(4, Math.floor((band - 6) / charW));
+  const lines = data.map((d) => wrapLabel(d.label, maxChars));
+  const fits = lines.every((l) => l.every((x) => x.length * charW <= band - 2));
+  const every = fits ? 1 : Math.max(1, Math.ceil(data.length / Math.max(2, Math.floor(iw / 44))));
   return (
     <div ref={ref} className={`relative ${className ?? ''}`} style={{ height }}>
       {width > 40 && (
@@ -245,9 +268,15 @@ export function BarChart({
           {niceTicks(0, max, 4).map((t) => (
             <g key={t}>
               <line x1={pad.l} x2={width - pad.r} y1={Y(t)} y2={Y(t)} stroke={t === 0 ? C.axis : C.grid} strokeWidth="1" />
-              <text x={pad.l - 8} y={Y(t) + 4} textAnchor="end" fontSize="11.5" fill={C.mute}>{fmtCompact(t)}</text>
+              <text x={pad.l - 8} y={Y(t) + 4} textAnchor="end" fontSize="11.5" fill={C.mute}>{axisFormat(t)}</text>
             </g>
           ))}
+          {refLine && (
+            <g>
+              <line x1={pad.l} x2={width - pad.r} y1={Y(refLine.value)} y2={Y(refLine.value)} stroke={refLine.color ?? C.warn} strokeWidth="1.5" strokeDasharray="5 4" />
+              <text x={width - pad.r} y={Y(refLine.value) - 5} textAnchor="end" fontSize="11.5" fill={C.mute}>{refLine.label}</text>
+            </g>
+          )}
           {data.map((d, i) => {
             const gx = pad.l + i * band + (band - groupW) / 2;
             const dim = highlight !== undefined && highlight !== i && hover === null;
@@ -260,8 +289,17 @@ export function BarChart({
                   const y = Y(v);
                   return <path key={k} d={`M${x},${y + h}V${y + r}q0,-${r} ${r},-${r}h${barW - 2 * r}q${r},0 ${r},${r}V${y + h}Z`} fill={series[k].color} />;
                 })}
-                {i % every === 0 && <text x={pad.l + i * band + band / 2} y={height - 6} textAnchor="middle" fontSize="11.5" fill={highlight === i ? C.ink : C.mute}>{d.label}</text>}
-                <rect x={pad.l + i * band} y={pad.t} width={band} height={ih} fill="transparent" onPointerEnter={() => setHover(i)} />
+                {i % every === 0 && (
+                  <text x={pad.l + i * band + band / 2} y={height - pad.b + 15} textAnchor="middle" fontSize="11.5" fill={highlight === i ? C.ink : C.mute}>
+                    {lines[i].map((l, k) => <tspan key={k} x={pad.l + i * band + band / 2} dy={k ? 13 : 0}>{l}</tspan>)}
+                  </text>
+                )}
+                <rect
+                  x={pad.l + i * band} y={pad.t} width={band} height={ih + pad.b} fill="transparent"
+                  onPointerEnter={() => setHover(i)}
+                  onClick={onSelect ? () => onSelect(i) : undefined}
+                  style={onSelect ? { cursor: 'pointer' } : undefined}
+                />
               </g>
             );
           })}

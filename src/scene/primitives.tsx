@@ -73,6 +73,37 @@ export const setCursor = (pointer: boolean) => {
 const _labelPos = new THREE.Vector3();
 
 /**
+ * Überlappungsfreie Beschriftungen: Jede Beschriftung meldet ihre Bildschirmlage an.
+ * Eine Beschriftung mit niedrigerem Rang weicht denen mit höherem Rang nach oben oder unten aus
+ * (Stand des vorigen Bildes – eine Bildverzögerung ist nicht sichtbar). Rang: Ebene, dann Nähe zur Kamera.
+ */
+interface LabelBox { x: number; y: number; w: number; h: number; rank: number; id: number; visible: boolean }
+const labelBoxes = new Map<HTMLElement, Map<number, LabelBox>>();
+let labelSeq = 0;
+const GAP = 3;
+const MAX_SHIFT = 90;
+
+function avoidOverlap(own: LabelBox, others: Iterable<LabelBox>, rawY: number, viewH: number): number {
+  const higher: LabelBox[] = [];
+  for (const o of others) {
+    if (!o.visible || o.id === own.id || o.rank < own.rank || (o.rank === own.rank && o.id > own.id)) continue;
+    if (Math.abs(o.x - own.x) < (o.w + own.w) / 2 + GAP) higher.push(o);
+  }
+  const free = (y: number) => higher.every((o) => Math.abs(o.y - y) >= (o.h + own.h) / 2 + GAP - 0.5);
+  // Ausweichen nur innerhalb der Ansicht – sonst würde die Beschriftung am Rand abgeschnitten.
+  const inside = (y: number) => y - own.h / 2 >= 0 && y + own.h / 2 <= viewH;
+  if (free(rawY)) return rawY;
+  // Kandidaten: direkt über oder unter jeder höherrangigen Beschriftung; der nächstgelegene freie Platz gewinnt.
+  const candidates = higher.flatMap((o) => [o.y - (o.h + own.h) / 2 - GAP, o.y + (o.h + own.h) / 2 + GAP]);
+  candidates.sort((a, b) => Math.abs(a - rawY) - Math.abs(b - rawY));
+  for (const y of candidates) {
+    if (Math.abs(y - rawY) > MAX_SHIFT) break;
+    if (inside(y) && free(y)) return y;
+  }
+  return rawY;
+}
+
+/**
  * Schlanker Ersatz für drei/Html: rendert React-Inhalt als DOM-Element über dem Canvas und
  * führt ihn pro Frame der projizierten 3D-Position nach. Der DOM-Root wird zeitversetzt
  * abgebaut, damit React 19 beim Entfernen eines Labels keinen synchronen Unmount meldet.
@@ -81,6 +112,7 @@ export function Label3D({ position, z = 20, children }: { position: [number, num
   const anchor = useRef<THREE.Group>(null);
   const el = useRef<HTMLDivElement | null>(null);
   const root = useRef<Root | null>(null);
+  const box = useRef<LabelBox>({ x: 0, y: 0, w: 0, h: 0, rank: 0, id: ++labelSeq, visible: false });
   const gl = useThree((s) => s.gl);
 
   useLayoutEffect(() => {
@@ -92,9 +124,15 @@ export function Label3D({ position, z = 20, children }: { position: [number, num
     const r = createRoot(div);
     el.current = div;
     root.current = r;
+    let boxes = labelBoxes.get(parent);
+    if (!boxes) labelBoxes.set(parent, (boxes = new Map()));
+    const own = box.current;
+    boxes.set(own.id, own);
     return () => {
       el.current = null;
       root.current = null;
+      boxes.delete(own.id);
+      if (!boxes.size) labelBoxes.delete(parent);
       div.remove();
       setTimeout(() => r.unmount(), 0);
     };
@@ -112,15 +150,25 @@ export function Label3D({ position, z = 20, children }: { position: [number, num
     const dist = _labelPos.distanceTo(camera.position);
     _labelPos.project(camera);
     const visible = _labelPos.z > -1 && _labelPos.z < 1 && Math.abs(_labelPos.x) < 1.15 && Math.abs(_labelPos.y) < 1.15;
+    const own = box.current;
     if (!visible) {
+      own.visible = false;
       if (div.style.display !== 'none') div.style.display = 'none';
       return;
     }
     const x = (_labelPos.x * 0.5 + 0.5) * size.width;
-    const y = (-_labelPos.y * 0.5 + 0.5) * size.height;
-    div.style.display = 'block';
+    const rawY = (-_labelPos.y * 0.5 + 0.5) * size.height;
+    if (div.style.display !== 'block') div.style.display = 'block';
+    own.rank = z * 1000 + Math.max(0, 999 - Math.round(dist));
+    own.x = x;
+    own.w = div.offsetWidth;
+    own.h = div.offsetHeight;
+    const boxes = div.parentElement ? labelBoxes.get(div.parentElement) : undefined;
+    const y = boxes ? avoidOverlap(own, boxes.values(), rawY, size.height) : rawY;
+    own.y = y;
+    own.visible = own.w > 0;
     div.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
-    div.style.zIndex = String(z * 1000 + Math.max(0, 999 - Math.round(dist)));
+    div.style.zIndex = String(own.rank);
   });
 
   return <group ref={anchor} position={position} />;

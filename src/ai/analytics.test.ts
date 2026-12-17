@@ -6,7 +6,7 @@ import { createIncident } from '../sim/incidents';
 import { shiftEnd } from '../sim/demand';
 import {
   atRiskOrders, bottleneckForecast, currentBottleneck, detectAnomalies, incidentFrequency, planVsActual, recommendations,
-  regressionSlope, shiftReport, staffingAdvice, throughputGapCauses, trends,
+  currentShiftZoneUtil, regressionSlope, shiftReport, staffingAdvice, throughputGapCauses, trends,
 } from './analytics';
 
 const s0 = createInitialState(new Date(2026, 11, 8, 14, 37).getTime());
@@ -213,6 +213,21 @@ describe('Analysefunktionen', () => {
     for (const x of rep.kpis) expect(['ok', 'warn', 'critical']).toContain(x.status);
     expect(rep.verdict.length).toBeGreaterThan(10);
     expect(rep.text).toContain('Kennzahlen Soll/Ist');
+  });
+
+  it('mittelt die Auslastung je Bereich über die Schicht', () => {
+    const rep = shiftReport(s0);
+    const live = currentShiftZoneUtil(s0);
+    for (const id of ZONE_IDS) {
+      expect(rep.zoneUtil[id]).toBeGreaterThan(0);
+      expect(rep.zoneUtil[id]).toBeLessThanOrEqual(1);
+      // Der laufende Bericht und die schnelle Berechnung für das Diagramm liefern dasselbe Schichtmittel.
+      expect(live[id]).toBeCloseTo(rep.zoneUtil[id], 6);
+    }
+    // Das Mittel entspricht dem Durchschnitt der Minutenwerte der Schicht.
+    const shiftSnaps = s0.history.filter((h) => h.t >= rep.from && h.t <= s0.now);
+    const mean = shiftSnaps.reduce((a, h) => a + h.zones.picking.u, 0) / shiftSnaps.length;
+    expect(rep.zoneUtil.picking).toBeCloseTo(mean, 6);
   });
 
   it('erstellt zum Schichtende einen abgeschlossenen Bericht der vergangenen Schicht', () => {

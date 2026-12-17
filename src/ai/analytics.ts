@@ -1123,6 +1123,8 @@ export interface ShiftReport {
   summary: { actual: number; plan: number; deviationPct: number; faults: number; openFaults: number; handover: number };
   /** Verlauf der Schicht in 10-Minuten-Schritten (für Diagramme im Archiv). */
   series: { t: number; throughput: number; plan: number; sla: number; availability: number; shipBacklog: number }[];
+  /** Schichtmittel der Auslastung je Bereich (0..1). */
+  zoneUtil: Record<ZoneId, number>;
   sections: ReportSection[];
   /** Derselbe Bericht als Klartext zum Kopieren. */
   text: string;
@@ -1394,7 +1396,24 @@ export function shiftReport(sim: SimState, opts: { endedAt?: number } = {}): Shi
     kpis, overall, verdict, sections, text: lines.join('\n').trimEnd(),
     summary: { actual, plan, deviationPct: perfPct, faults: faults.length, openFaults: openFaults.length, handover: handover.length },
     series: seriesOf(snaps),
+    zoneUtil: zoneUtilMeans(snaps, sim),
   };
+}
+
+/**
+ * Schichtmittel der Auslastung je Bereich aus dem Minutenverlauf.
+ * Ohne Verlauf (z. B. direkt nach dem Start) gilt der aktuelle Wert.
+ */
+export function zoneUtilMeans(snaps: Snapshot[], sim: SimState): Record<ZoneId, number> {
+  return Object.fromEntries(
+    ZONE_IDS.map((id) => [id, snaps.length ? mean(snaps.map((h) => h.zones[id].u)) : sim.zones[id].utilization]),
+  ) as Record<ZoneId, number>;
+}
+
+/** Schichtmittel je Bereich für die laufende Schicht – ohne den ganzen Bericht zu erzeugen. */
+export function currentShiftZoneUtil(sim: SimState): Record<ZoneId, number> {
+  const from = Math.max(shiftStart(sim.now), sim.history[0]?.t ?? sim.now);
+  return zoneUtilMeans(sim.history.filter((h) => h.t >= from && h.t <= sim.now), sim);
 }
 
 /** Mittelwerte je 10 Minuten – hält archivierte Berichte klein. */

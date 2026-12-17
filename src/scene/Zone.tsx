@@ -11,6 +11,7 @@ import { EQUIPMENT_BY_ZONE, SITE, ZONE_BY_ID } from '../data/layout';
 import type { ZoneView } from '../domain/selectors';
 import type { ComponentDef, EquipmentDef, Status, ZoneDef, ZoneId } from '../domain/types';
 import { C, STATUS_COLOR } from '../lib/colors';
+import { utilColor } from '../components/ui';
 import { fmtInt } from '../lib/format';
 import { useNexus } from '../store/useNexus';
 import { Agvs, Crane, Forklifts, Garments, Robots, SorterCarriers } from './Animated';
@@ -25,7 +26,23 @@ export const LiveContext = createContext(true);
 const DIM_ZONE = 0.36;
 const DIM_EQUIPMENT = 0.6;
 
-function Chip({ status, title, sub, onClick, faded, strong }: { status: Status; title: string; sub?: string; onClick?: () => void; faded?: boolean; strong?: boolean }) {
+/** Anlagen, bei denen eine Auslastung aussagekräftig ist (nicht bei Regalen und dem Lagergrid selbst). */
+const UTIL_EQUIPMENT = new Set<EquipmentDef['kind']>(['dock', 'conveyor', 'scanner', 'sorter', 'robots', 'ports', 'aisle', 'rail', 'vehicle', 'station', 'agv']);
+const UTIL_COMPONENT = new Set<ComponentDef['kind']>(['drive', 'scanner', 'port', 'robot', 'lift', 'crane', 'buffer', 'gate', 'workplace']);
+
+function UtilLine({ util, compact }: { util: number; compact?: boolean }) {
+  const pct = Math.round(util * 100);
+  return (
+    <span className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap pl-[15px] text-[12px] text-mute">
+      <span className="relative block h-[5px] w-9 shrink-0 overflow-hidden rounded-full bg-[rgb(126_160_214_/_0.22)]" aria-hidden>
+        <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${pct}%`, background: utilColor(util) }} />
+      </span>
+      <span className="tnum">{compact ? `${pct} %` : `Auslastung ${pct} %`}</span>
+    </span>
+  );
+}
+
+function Chip({ status, title, sub, onClick, faded, strong, util, compact }: { status: Status; title: string; sub?: string; onClick?: () => void; faded?: boolean; strong?: boolean; util?: number; compact?: boolean }) {
   return (
     <button
       type="button"
@@ -38,6 +55,7 @@ function Chip({ status, title, sub, onClick, faded, strong }: { status: Status; 
         {title}
       </span>
       {sub && <span className="tnum block whitespace-nowrap pl-[15px] text-[12px] text-mute">{sub}</span>}
+      {util !== undefined && <UtilLine util={util} compact={compact} />}
     </button>
   );
 }
@@ -46,6 +64,10 @@ function Chip({ status, title, sub, onClick, faded, strong }: { status: Status; 
 
 function ComponentMarker({ c, selected, onSelect, showLabel }: { c: ComponentDef; selected: boolean; onSelect: () => void; showLabel: boolean }) {
   const status = useNexus((s) => s.sim.assets[c.id]?.status ?? 'ok');
+  const live = useContext(LiveContext);
+  const liveUtil = useNexus((s) => s.sim.assets[c.id]?.utilization);
+  const util = live && UTIL_COMPONENT.has(c.kind) ? liveUtil : undefined;
+  const compact = useThree((st) => st.size.height < 440 || st.size.width < 760);
   const gem = useRef<THREE.Mesh>(null);
   const [hover, setHover] = useState(false);
   useFrame(({ clock }) => {
@@ -81,7 +103,7 @@ function ComponentMarker({ c, selected, onSelect, showLabel }: { c: ComponentDef
       </mesh>
       {(showLabel || hover || selected) && (
         <Label3D position={[0, 1.9, 0]} z={30}>
-          <Chip status={status} title={c.name} onClick={onSelect} strong={selected} />
+          <Chip status={status} title={c.name} onClick={onSelect} strong={selected} util={util} compact={compact} />
         </Label3D>
       )}
     </group>
@@ -98,6 +120,10 @@ const EquipmentMesh = memo(function EquipmentMesh({ e, zoneActive, zoneTint }: {
   const liveFaults = useNexus((s) => e.components.filter((c) => s.sim.assets[c.id]?.status !== 'ok').map((c) => c.id).join('|'));
   const status: Status = live ? liveStatus : 'ok';
   const faultedComponents = live ? liveFaults : '';
+  // Auslastung an der Beschriftung – nur live (der Rückblick speichert keine Anlagenwerte) und nur, wo sie aussagekräftig ist.
+  const liveUtil = useNexus((s) => s.sim.assets[e.id]?.utilization);
+  const util = live && UTIL_EQUIPMENT.has(e.kind) ? liveUtil : undefined;
+  const compact = useThree((st) => st.size.height < 440 || st.size.width < 760);
   const showLabels = useContext(LabelsContext);
   const [hover, setHover] = useState(false);
   const geo = useMemo(() => buildEquipment(e), [e]);
@@ -168,7 +194,7 @@ const EquipmentMesh = memo(function EquipmentMesh({ e, zoneActive, zoneTint }: {
       ))}
       {zoneActive && !isSelected && (showLabels || hover) && (
         <Label3D position={[e.pos[0], e.pos[1] + e.size[1] / 2 + 1.4, e.pos[2]]} z={20}>
-          <Chip status={status} title={e.name} faded={otherSelected && !hover} onClick={() => select({ level: 'equipment', zone: e.zone, equipment: e.id })} />
+          <Chip status={status} title={e.name} faded={otherSelected && !hover} onClick={() => select({ level: 'equipment', zone: e.zone, equipment: e.id })} util={util} compact={compact} />
         </Label3D>
       )}
     </group>
