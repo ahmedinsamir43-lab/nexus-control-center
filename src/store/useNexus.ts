@@ -4,8 +4,8 @@
  */
 import { create } from 'zustand';
 import { ASSET_BY_ID, EQUIPMENT_BY_ID } from '../data/layout';
-import { advance, buildScenario, createInitialState, moveStaff as moveStaffFn, mutate, simulatePastShifts, type Scenario } from '../sim/engine';
-import { shiftEnd } from '../sim/demand';
+import { advance, buildScenario, createInitialState, crossedShiftEnd, moveStaff as moveStaffFn, mutate, simulatePastShifts, type Scenario } from '../sim/engine';
+import { demoStartTime, shiftEnd } from '../sim/demand';
 import { shiftReport, type ShiftReport } from '../ai/analytics';
 import { acknowledge, escalate, resolve } from '../sim/incidents';
 import { liveZoneViews, type ZoneView } from '../domain/selectors';
@@ -24,8 +24,8 @@ const viewFromHash = (): View => {
   return (Object.keys(VIEW_HASH) as View[]).find((v) => VIEW_HASH[v] === h) ?? 'overview';
 };
 
-/** Berichte der letzten sieben Tage (drei Schichten je Tag). */
-const REPORT_ARCHIVE_MAX = 21;
+/** Berichte der letzten sieben Tage (zwei Schichten je Tag). */
+const REPORT_ARCHIVE_MAX = 14;
 
 export type CameraCmd = { type: 'reset' | 'zoomIn' | 'zoomOut' | 'focus'; nonce: number };
 export type Speed = 1 | 10 | 60;
@@ -90,7 +90,7 @@ interface NexusStore {
 }
 
 export const useNexus = create<NexusStore>((set, get) => ({
-  sim: createInitialState(Date.now()),
+  sim: createInitialState(demoStartTime(Date.now())),
   running: true,
   speed: 1,
   view: viewFromHash(),
@@ -115,9 +115,9 @@ export const useNexus = create<NexusStore>((set, get) => ({
     const { running, speed, sim } = get();
     if (!running) return;
     const next = advance(sim, realSeconds * speed);
-    // Schichtwechsel: Bericht der abgeschlossenen Schicht automatisch erstellen und archivieren.
+    // Schichtende (14:00 und 22:00 Uhr): Bericht der abgeschlossenen Schicht automatisch erstellen und archivieren.
     const end = shiftEnd(sim.now);
-    if (end <= next.now) {
+    if (crossedShiftEnd(sim.now, next.now)) {
       const rep = shiftReport(next, { endedAt: end });
       set((st) => ({
         sim: next,

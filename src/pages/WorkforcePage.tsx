@@ -145,7 +145,7 @@ export default function WorkforcePage() {
           {/* Kennzahlen */}
           <Panel className="shrink-0" bodyClassName="grid grid-cols-3 gap-x-4 gap-y-3 2xl:grid-cols-6">
             <Kpi>
-              <Stat label="Aktuelle Schicht" value={shift.name} sub={`Schicht ${shift.id} · ${hourLabel(shift.from)} – ${hourLabel(shift.to)} Uhr`} />
+              <Stat label="Aktuelle Schicht" value={shift.name} sub={shift.id === 0 ? `Zweischichtbetrieb · nächste Schicht ab ${hourLabel(shift.to)} Uhr` : `${hourLabel(shift.from)} – ${hourLabel(shift.to)} Uhr · Zweischichtbetrieb`} />
             </Kpi>
             <Kpi>
               <Stat label="Schichtende" value={fmtTime(end)} unit="Uhr" sub={`noch ${fmtDuration(remainingMin)}`} />

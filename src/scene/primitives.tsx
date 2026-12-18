@@ -74,33 +74,58 @@ const _labelPos = new THREE.Vector3();
 
 /**
  * Überlappungsfreie Beschriftungen: Jede Beschriftung meldet ihre Bildschirmlage an.
- * Eine Beschriftung mit niedrigerem Rang weicht denen mit höherem Rang nach oben oder unten aus
- * (Stand des vorigen Bildes – eine Bildverzögerung ist nicht sichtbar). Rang: Ebene, dann Nähe zur Kamera.
+ * Eine Beschriftung mit niedrigerem Rang weicht denen mit höherem Rang aus – nach oben, unten oder zur Seite,
+ * je nachdem, wo der nächste freie Platz innerhalb der Ansicht liegt (Stand des vorigen Bildes – eine
+ * Bildverzögerung ist nicht sichtbar). Rang: Ebene, dann Nähe zur Kamera.
  */
 interface LabelBox { x: number; y: number; w: number; h: number; rank: number; id: number; visible: boolean }
 const labelBoxes = new Map<HTMLElement, Map<number, LabelBox>>();
 let labelSeq = 0;
 const GAP = 3;
-const MAX_SHIFT = 90;
+const MAX_SHIFT_Y = 120;
+const MAX_SHIFT_X = 260;
 
-function avoidOverlap(own: LabelBox, others: Iterable<LabelBox>, rawY: number, viewH: number): number {
+function avoidOverlap(own: LabelBox, others: Iterable<LabelBox>, rawX: number, rawY: number, viewW: number, viewH: number): { x: number; y: number } {
   const higher: LabelBox[] = [];
   for (const o of others) {
-    if (!o.visible || o.id === own.id || o.rank < own.rank || (o.rank === own.rank && o.id > own.id)) continue;
-    if (Math.abs(o.x - own.x) < (o.w + own.w) / 2 + GAP) higher.push(o);
+    if (o.visible && o.id !== own.id && (o.rank > own.rank || (o.rank === own.rank && o.id < own.id))) higher.push(o);
   }
-  const free = (y: number) => higher.every((o) => Math.abs(o.y - y) >= (o.h + own.h) / 2 + GAP - 0.5);
+  /** Verdeckte Fläche durch höherrangige Beschriftungen an dieser Stelle (0 = frei). */
+  const covered = (x: number, y: number) => {
+    let a = 0;
+    for (const o of higher) {
+      const ox = (o.w + own.w) / 2 + GAP - Math.abs(o.x - x);
+      const oy = (o.h + own.h) / 2 + GAP - Math.abs(o.y - y);
+      if (ox > 0.5 && oy > 0.5) a += ox * oy;
+    }
+    return a;
+  };
+  const rawCover = covered(rawX, rawY);
+  if (rawCover === 0) return { x: rawX, y: rawY };
   // Ausweichen nur innerhalb der Ansicht – sonst würde die Beschriftung am Rand abgeschnitten.
-  const inside = (y: number) => y - own.h / 2 >= 0 && y + own.h / 2 <= viewH;
-  if (free(rawY)) return rawY;
-  // Kandidaten: direkt über oder unter jeder höherrangigen Beschriftung; der nächstgelegene freie Platz gewinnt.
-  const candidates = higher.flatMap((o) => [o.y - (o.h + own.h) / 2 - GAP, o.y + (o.h + own.h) / 2 + GAP]);
-  candidates.sort((a, b) => Math.abs(a - rawY) - Math.abs(b - rawY));
-  for (const y of candidates) {
-    if (Math.abs(y - rawY) > MAX_SHIFT) break;
-    if (inside(y) && free(y)) return y;
+  const inside = (x: number, y: number) => x - own.w / 2 >= 0 && x + own.w / 2 <= viewW && y - own.h / 2 >= 0 && y + own.h / 2 <= viewH;
+  // Bewertung: zuerst möglichst wenig verdeckt, dann möglichst nah an der eigentlichen Stelle.
+  let best = { x: rawX, y: rawY };
+  let bestScore = rawCover * 4;
+  const consider = (x: number, y: number) => {
+    if (Math.abs(x - rawX) > MAX_SHIFT_X || Math.abs(y - rawY) > MAX_SHIFT_Y || !inside(x, y)) return;
+    const score = covered(x, y) * 4 + Math.hypot(x - rawX, y - rawY);
+    if (score < bestScore) { best = { x, y }; bestScore = score; }
+  };
+  // Kandidaten: über, unter, neben und schräg neben jeder höherrangigen Beschriftung.
+  for (const o of higher) {
+    const dy = (o.h + own.h) / 2 + GAP;
+    const dx = (o.w + own.w) / 2 + GAP;
+    consider(rawX, o.y - dy);
+    consider(rawX, o.y + dy);
+    consider(o.x - dx, rawY);
+    consider(o.x + dx, rawY);
+    consider(o.x - dx, o.y - dy);
+    consider(o.x + dx, o.y - dy);
+    consider(o.x - dx, o.y + dy);
+    consider(o.x + dx, o.y + dy);
   }
-  return rawY;
+  return best;
 }
 
 /**
@@ -156,15 +181,15 @@ export function Label3D({ position, z = 20, children }: { position: [number, num
       if (div.style.display !== 'none') div.style.display = 'none';
       return;
     }
-    const x = (_labelPos.x * 0.5 + 0.5) * size.width;
+    const rawX = (_labelPos.x * 0.5 + 0.5) * size.width;
     const rawY = (-_labelPos.y * 0.5 + 0.5) * size.height;
     if (div.style.display !== 'block') div.style.display = 'block';
     own.rank = z * 1000 + Math.max(0, 999 - Math.round(dist));
-    own.x = x;
     own.w = div.offsetWidth;
     own.h = div.offsetHeight;
     const boxes = div.parentElement ? labelBoxes.get(div.parentElement) : undefined;
-    const y = boxes ? avoidOverlap(own, boxes.values(), rawY, size.height) : rawY;
+    const { x, y } = boxes ? avoidOverlap(own, boxes.values(), rawX, rawY, size.width, size.height) : { x: rawX, y: rawY };
+    own.x = x;
     own.y = y;
     own.visible = own.w > 0;
     div.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;

@@ -13,8 +13,8 @@ import type { Incident, OrderRow, SimState, Snapshot, Status, ZoneId, ZoneState 
 import {
   fmt1, fmtDate, fmtDuration, fmtInt, fmtPct, fmtShare, fmtSigned, fmtTime,
 } from '../lib/format';
-import { dayKeyOf, formatDayMinute, hourOf, planRate, shiftAt, shiftStart } from '../sim/demand';
-import { forecast } from '../sim/engine';
+import { SHIFTS, dayKeyOf, formatDayMinute, hourOf, planRate, shiftAt, shiftStart } from '../sim/demand';
+import { forecast, hash01, typicalDayProfile } from '../sim/engine';
 import { PRIORITY_LABEL, PRIORITY_RANK, STATUS_LABEL as INCIDENT_STATUS_LABEL, isActive } from '../sim/incidents';
 
 /* ---------------------------------------------------------------- */
@@ -1322,7 +1322,7 @@ export function shiftReport(sim: SimState, opts: { endedAt?: number } = {}): Shi
     {
       heading: 'Schicht und Zeitraum',
       rows: [
-        { label: 'Schicht', value: `${shift.name} (Schicht ${shift.id}), ${String(shift.from).padStart(2, '0')}:00–${String(shift.to).padStart(2, '0')}:00 Uhr` },
+        { label: 'Schicht', value: `${shift.name}, ${String(shift.from).padStart(2, '0')}:00–${String(shift.to).padStart(2, '0')}:00 Uhr (Zweischichtbetrieb)` },
         { label: 'Berichtszeitraum', value: `${fmtDate(start)}, ${range} (${fmtDuration(elapsedMin)}${final ? ', Schicht abgeschlossen' : ', Schicht läuft'})` },
         { label: 'Erstellt', value: final ? `${fmtTime(sim.now)} Uhr, automatisch zum Schichtende` : `${fmtTime(sim.now)} Uhr, automatisch aus dem laufenden Betrieb` },
       ],
@@ -1414,6 +1414,86 @@ export function zoneUtilMeans(snaps: Snapshot[], sim: SimState): Record<ZoneId, 
 export function currentShiftZoneUtil(sim: SimState): Record<ZoneId, number> {
   const from = Math.max(shiftStart(sim.now), sim.history[0]?.t ?? sim.now);
   return zoneUtilMeans(sim.history.filter((h) => h.t >= from && h.t <= sim.now), sim);
+}
+
+/* ---------- Monatsansicht: Auslastung je Bereich im Monatsmittel, getrennt nach Früh- und Spätschicht ---------- */
+
+/** Saisonfaktor je Monat (Januar–Dezember) relativ zum Dezember mit dem Weihnachtsgeschäft – Demo-Annahme. */
+const SEASON = [0.8, 0.78, 0.82, 0.84, 0.83, 0.81, 0.8, 0.82, 0.86, 0.9, 0.98, 1.0];
+/** Wochentagsfaktor (Sonntag–Samstag): montags am meisten, am Wochenende weniger – Demo-Annahme. */
+const WEEKDAY = [0.84, 1.06, 1.02, 0.99, 1.0, 1.03, 0.9];
+
+const monthName = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' });
+
+export interface MonthUtil {
+  /** Erster Tag des Monats, 00:00 Uhr. */
+  start: number;
+  /** z. B. „Dezember 2026“. */
+  label: string;
+  /** true für den laufenden Monat (enthält nur die bereits beendeten Schichten). */
+  current: boolean;
+  /** Ende der letzten enthaltenen Schicht. */
+  through: number;
+  early: Record<ZoneId, number>;
+  late: Record<ZoneId, number>;
+  earlyCount: number;
+  lateCount: number;
+}
+
+/** Erster Tag des Monats von `ms`, verschoben um `offset` Monate. */
+export function monthStartOf(ms: number, offset = 0): number {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth() + offset, 1).getTime();
+}
+
+/**
+ * Monatsmittel der Auslastung je Bereich für Früh- und Spätschicht. Schichten aus dem Berichtsarchiv
+ * gehen mit ihrem simulierten Schichtmittel ein; alle übrigen Tage leiten sich aus dem typischen
+ * Tagesverlauf der Simulation ab – mit Saison, Wochentag und Tagesschwankung (Demo-Daten).
+ * Gezählt werden nur Schichten, die vor `nowMs` beendet waren.
+ */
+export function monthShiftUtil(monthStart: number, nowMs: number, reports: ShiftReport[]): MonthUtil {
+  const profile = typicalDayProfile();
+  const archived = new Map(reports.filter((r) => r.final && r.zoneUtil).map((r) => [r.id, r.zoneUtil]));
+  const base = SHIFTS.map((sh) => Object.fromEntries(ZONE_IDS.map((z) => [z, mean(profile[z].slice(sh.from, sh.to))])) as Record<ZoneId, number>);
+  const sums = SHIFTS.map(() => Object.fromEntries(ZONE_IDS.map((z) => [z, 0])) as Record<ZoneId, number>);
+  const counts = SHIFTS.map(() => 0);
+  const first = new Date(monthStart);
+  let through = monthStart;
+  for (let d = 1; d <= 31; d++) {
+    const day = new Date(first.getFullYear(), first.getMonth(), d);
+    if (day.getMonth() !== first.getMonth()) break;
+    const key = dayKeyOf(day.getTime());
+    const dayLoad = SEASON[day.getMonth()] * WEEKDAY[day.getDay()] * (1 + (hash01(`${key}-load`) - 0.5) * 0.06);
+    SHIFTS.forEach((sh, i) => {
+      const to = new Date(day.getFullYear(), day.getMonth(), d, sh.to).getTime();
+      if (to > nowMs) return;
+      const real = archived.get(`${key}-${sh.id}`);
+      for (const z of ZONE_IDS) {
+        let u = real?.[z];
+        if (u === undefined) {
+          const noise = 1 + (hash01(`${key}-${sh.id}-${z}`) - 0.5) * 0.08;
+          // An einzelnen Tagen hängt ein Bereich nach einer Störung nach und ist entsprechend höher ausgelastet.
+          const fault = hash01(`${key}-${sh.id}-${z}-f`) < 0.05 ? 0.06 : 0;
+          u = Math.min(0.99, Math.max(0.05, base[i][z] * dayLoad * noise + fault));
+        }
+        sums[i][z] += u;
+      }
+      counts[i] += 1;
+      through = Math.max(through, to);
+    });
+  }
+  const avg = (i: number) => Object.fromEntries(ZONE_IDS.map((z) => [z, counts[i] ? sums[i][z] / counts[i] : 0])) as Record<ZoneId, number>;
+  return {
+    start: monthStart,
+    label: monthName.format(monthStart),
+    current: monthStartOf(nowMs) === monthStart,
+    through,
+    early: avg(0),
+    late: avg(1),
+    earlyCount: counts[0],
+    lateCount: counts[1],
+  };
 }
 
 /** Mittelwerte je 10 Minuten – hält archivierte Berichte klein. */

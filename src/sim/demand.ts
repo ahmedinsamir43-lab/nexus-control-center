@@ -1,15 +1,48 @@
 /**
- * Nachfrageprofil und Tourenplan der Demo-Simulation.
- * Alle Zahlen sind fiktiv und so gewählt, dass sich am frühen Nachmittag
- * rund 48.000 Aufträge und 4.850 Aufträge/h ergeben.
+ * Nachfrageprofil, Schichtmodell und Tourenplan der Demo-Simulation.
+ * Der Standort arbeitet im Zweischichtbetrieb: Frühschicht 06–14 Uhr, Spätschicht 14–22 Uhr,
+ * nachts ruht der Betrieb. Online-Bestellungen gehen rund um die Uhr ein und werden morgens
+ * abgearbeitet. Alle Zahlen sind fiktiv.
  */
 import type { FlowClass, Tour } from '../domain/types';
 
-/** Relative Last je Stunde des Tages (1,0 = Tagesspitze). */
+/** Betriebsprofil: relative Bearbeitungslast je Stunde (1,0 = Tagesspitze); 22–6 Uhr Betriebsruhe. */
 const PROFILE = [
+  0, 0, 0, 0, 0, 0, 0.9, 0.97, 1.0, 1.03, 1.04, 1.04,
+  1.0, 1.0, 1.0, 1.0, 0.97, 0.94, 0.9, 0.84, 0.76, 0.62, 0, 0,
+];
+
+/** Eingang der Online-Bestellungen je Stunde (rund um die Uhr, 1,0 = Spitze). */
+const INTAKE = [
   0.28, 0.22, 0.2, 0.2, 0.24, 0.4, 0.58, 0.72, 0.83, 1.0, 1.03, 1.04,
   1.0, 1.0, 1.0, 1.0, 0.97, 0.93, 0.88, 0.8, 0.7, 0.55, 0.42, 0.34,
 ];
+
+/* ---------- Schichtmodell ---------- */
+
+export const OPEN_HOUR = 6;
+export const CLOSE_HOUR = 22;
+
+export const SHIFTS = [
+  { id: 1, name: 'Frühschicht', from: 6, to: 14 },
+  { id: 2, name: 'Spätschicht', from: 14, to: 22 },
+];
+/** Zwischen Spätschicht und Frühschicht ruht der Betrieb. */
+export const REST = { id: 0, name: 'Betriebsruhe', from: 22, to: 6 };
+export type ShiftDef = { id: number; name: string; from: number; to: number };
+
+/** true zwischen 06:00 und 22:00 Uhr – nur dann wird gearbeitet. */
+export const isOperatingHour = (hour: number): boolean => {
+  const h = ((hour % 24) + 24) % 24;
+  return h >= OPEN_HOUR && h < CLOSE_HOUR;
+};
+export const isOperating = (ms: number): boolean => isOperatingHour(new Date(ms).getHours());
+
+/**
+ * Startzeit der Demo: Fällt die echte Uhrzeit in die Betriebsruhe (22–6 Uhr), beginnt die Demo
+ * acht Stunden früher in der Spätschicht – sonst stünde der Betrieb beim Öffnen still.
+ */
+export const demoStartTime = (wallMs: number): number => (isOperating(wallMs) ? wallMs : wallMs - 8 * 3600_000);
 
 /** Spitzenwerte je Flussklasse in deren eigener Einheit pro Stunde. */
 export const DEMAND_PEAK: Record<FlowClass, number> = {
@@ -23,12 +56,21 @@ export const DEMAND_PEAK: Record<FlowClass, number> = {
 /** Wareneingang läuft dem Auftragseingang voraus, Retouren kommen mit dem Paketdienst am Vormittag. */
 const PHASE_H: Record<FlowClass, number> = { online: 0, store: 0.5, returns: 1.5, inbound: 2.5, transfer: 0 };
 
-export function profileAt(hour: number): number {
+const interp = (table: number[], hour: number): number => {
   const h = ((hour % 24) + 24) % 24;
   const i = Math.floor(h);
   const f = h - i;
-  return PROFILE[i] * (1 - f) + PROFILE[(i + 1) % 24] * f;
+  return table[i] * (1 - f) + table[(i + 1) % 24] * f;
+};
+
+/** Bearbeitungslast zur Uhrzeit; außerhalb der Betriebszeit 0. */
+export function profileAt(hour: number): number {
+  return isOperatingHour(hour) ? interp(PROFILE, hour) : 0;
 }
+
+const sumOf = (f: (h: number) => number) => Array.from({ length: 24 * 12 }, (_, i) => f((i + 0.5) / 12)).reduce((a, b) => a + b, 0) / 12;
+/** Skaliert den Bestelleingang so, dass er über den Tag der geplanten Bearbeitung entspricht. */
+const INTAKE_SCALE = sumOf(profileAt) / sumOf((h) => interp(INTAKE, h));
 
 export const hourOf = (ms: number): number => {
   const d = new Date(ms);
@@ -51,10 +93,27 @@ export const dayKeyOf = (ms: number): string => {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 };
 
-/** Planrate einer Flussklasse zur Uhrzeit `hour` (Einheiten/h). */
+/** Geplante Bearbeitungsrate einer Flussklasse zur Uhrzeit `hour` (Einheiten/h); in der Betriebsruhe 0. */
 export function planRate(cls: FlowClass, hour: number): number {
+  if (!isOperatingHour(hour)) return 0;
   const p = cls === 'transfer' ? 0.55 + 0.45 * profileAt(hour) : profileAt(hour + PHASE_H[cls]);
   return DEMAND_PEAK[cls] * p;
+}
+
+/** Eingang neuer Online-Bestellungen (rund um die Uhr, Aufträge/h). */
+export function intakeRate(hour: number): number {
+  return DEMAND_PEAK.online * interp(INTAKE, hour) * INTAKE_SCALE;
+}
+
+/** Eingangsmenge der Online-Bestellungen zwischen zwei Uhrzeiten (Stunden, darf über Mitternacht laufen). */
+export function intakeVolume(fromHour: number, toHour: number): number {
+  let to = toHour;
+  if (to < fromHour) to += 24;
+  const steps = Math.max(1, Math.round((to - fromHour) * 12));
+  const dt = (to - fromHour) / steps;
+  let sum = 0;
+  for (let i = 0; i < steps; i++) sum += intakeRate(fromHour + (i + 0.5) * dt) * dt;
+  return sum;
 }
 
 /** Planmenge einer Flussklasse zwischen zwei Uhrzeiten (Stunden, darf über Mitternacht laufen). */
@@ -68,18 +127,13 @@ export function planVolume(cls: FlowClass, fromHour: number, toHour: number): nu
   return sum;
 }
 
-export const SHIFTS = [
-  { id: 1, name: 'Frühschicht', from: 6, to: 14 },
-  { id: 2, name: 'Spätschicht', from: 14, to: 22 },
-  { id: 3, name: 'Nachtschicht', from: 22, to: 6 },
-];
-
-export function shiftAt(ms: number) {
+/** Schicht zum Zeitpunkt – oder die Betriebsruhe (id 0) zwischen 22 und 6 Uhr. */
+export function shiftAt(ms: number): ShiftDef {
   const h = new Date(ms).getHours();
-  return h >= 6 && h < 14 ? SHIFTS[0] : h >= 14 && h < 22 ? SHIFTS[1] : SHIFTS[2];
+  return h >= 6 && h < 14 ? SHIFTS[0] : h >= 14 && h < 22 ? SHIFTS[1] : REST;
 }
 
-/** Zeitpunkt des nächsten Schichtendes. */
+/** Ende des laufenden Abschnitts (Schicht oder Betriebsruhe; jeder dauert acht Stunden). */
 export function shiftEnd(ms: number): number {
   const s = shiftAt(ms);
   const d = new Date(ms);
@@ -93,17 +147,35 @@ export function shiftStart(ms: number): number {
   return shiftEnd(ms) - 8 * 3600_000;
 }
 
+/** Ende der nächsten Arbeitsschicht – zu diesem Zeitpunkt entsteht der nächste Schichtbericht. */
+export function nextShiftEnd(ms: number): number {
+  return shiftAt(ms).id === 0 ? shiftEnd(ms) + 8 * 3600_000 : shiftEnd(ms);
+}
+
+/** Die letzten `n` abgeschlossenen Arbeitsschichten vor dem laufenden Abschnitt, neueste zuerst. */
+export function previousShifts(ms: number, n: number): { shift: ShiftDef; from: number; to: number }[] {
+  const out: { shift: ShiftDef; from: number; to: number }[] = [];
+  let to = shiftStart(ms);
+  while (out.length < n) {
+    const from = to - 8 * 3600_000;
+    const shift = shiftAt(from);
+    if (shift.id !== 0) out.push({ shift, from, to });
+    to = from;
+  }
+  return out;
+}
+
 type TourDef = Omit<Tour, 'planned' | 'staged' | 'departed' | 'missed'>;
 
 /** Fiktive Touren. Cut-off und Abholung als Minute des Tages. */
 const TOUR_DEFS: TourDef[] = [
-  { id: 'b2c-0500', name: 'Paket Nachtlauf', carrier: 'ParcelOne', channel: 'online', cutoffMin: 300, pickupMin: 330, gate: 'WA-1' },
+  { id: 'b2c-0800', name: 'Paket Frühlauf', carrier: 'ParcelOne', channel: 'online', cutoffMin: 480, pickupMin: 510, gate: 'WA-1' },
   { id: 'b2c-1000', name: 'Paket Vormittag', carrier: 'ParcelOne', channel: 'online', cutoffMin: 600, pickupMin: 630, gate: 'WA-2' },
   { id: 'b2c-1300', name: 'Paket Mittag', carrier: 'EuroParcel', channel: 'online', cutoffMin: 780, pickupMin: 810, gate: 'WA-1' },
   { id: 'b2c-1600', name: 'Paket Express', carrier: 'ParcelOne', channel: 'online', cutoffMin: 960, pickupMin: 990, gate: 'WA-2' },
   { id: 'b2c-1900', name: 'Paket Abend', carrier: 'EuroParcel', channel: 'online', cutoffMin: 1140, pickupMin: 1170, gate: 'WA-3' },
-  { id: 'b2c-2200', name: 'Paket Spätabholung', carrier: 'ParcelOne', channel: 'online', cutoffMin: 1320, pickupMin: 1350, gate: 'WA-1' },
-  { id: 'b2b-0530', name: 'Filialtour Süd', carrier: 'NordLog Fleet', channel: 'store', cutoffMin: 330, pickupMin: 360, gate: 'WA-4' },
+  { id: 'b2c-2130', name: 'Paket Spätabholung', carrier: 'ParcelOne', channel: 'online', cutoffMin: 1290, pickupMin: 1320, gate: 'WA-1' },
+  { id: 'b2b-0800', name: 'Filialtour Süd', carrier: 'NordLog Fleet', channel: 'store', cutoffMin: 480, pickupMin: 510, gate: 'WA-4' },
   { id: 'b2b-1100', name: 'Filialtour West', carrier: 'NordLog Fleet', channel: 'store', cutoffMin: 660, pickupMin: 690, gate: 'WA-5' },
   { id: 'b2b-1700', name: 'Filialtour Nord', carrier: 'NordLog Fleet', channel: 'store', cutoffMin: 1020, pickupMin: 1050, gate: 'WA-6' },
   { id: 'b2b-2030', name: 'Filialtour Ost', carrier: 'CityCargo', channel: 'store', cutoffMin: 1230, pickupMin: 1260, gate: 'WA-4' },

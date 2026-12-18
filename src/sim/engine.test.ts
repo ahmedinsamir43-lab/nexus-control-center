@@ -20,12 +20,33 @@ describe('Simulations-Engine', () => {
     });
     console.table(ZONE_IDS.map((z) => ({ z, st: s0.zones[z].status, util: s0.zones[z].utilization.toFixed(3), tp: Math.round(s0.zones[z].throughput), cap: Math.round(s0.zones[z].effCapacity), backlog: Math.round(s0.zones[z].backlog) })));
     console.table(s0.tours.map((t) => ({ id: t.id, planned: t.planned, staged: Math.round(t.staged), dep: t.departed, missed: t.missed })));
-    expect(k.ordersToday).toBeGreaterThan(44000);
-    expect(k.ordersToday).toBeLessThan(52000);
+    // Zweischichtbetrieb: bis 14:37 sind die Online-Bestellungen der Nacht und der Vormittag eingegangen.
+    expect(k.ordersToday).toBeGreaterThan(38000);
+    expect(k.ordersToday).toBeLessThan(50000);
     expect(k.throughput).toBeGreaterThan(4300);
     expect(k.throughput).toBeLessThan(5300);
     expect(s0.history.length).toBe(480);
     expect(s0.incidents.filter((i) => i.status !== 'resolved').length).toBe(3);
+  });
+
+  it('arbeitet im Zweischichtbetrieb: nachts ruht der Betrieb, morgens wird der Bestelleingang der Nacht abgearbeitet', () => {
+    // s0 (14:37) bis 23:00 weiterrechnen: Betriebsruhe.
+    const night = advance(s0, (8 * 60 + 23) * 60, { noRandomIncidents: true });
+    expect(new Date(night.now).getHours()).toBe(23);
+    for (const z of ZONE_IDS) {
+      expect(night.zones[z].staffActual).toBe(0);
+      expect(night.zones[z].effCapacity).toBe(0);
+      expect(night.zones[z].utilization).toBeLessThan(0.02);
+    }
+    expect(night.kpis.throughput).toBeLessThan(50);
+    // Bis 05:59 laufen Online-Bestellungen auf, um 06:30 wird wieder gearbeitet.
+    const early = advance(night, (6 * 60 + 59) * 60, { noRandomIncidents: true });
+    expect(early.pool.online).toBeGreaterThan(night.pool.online + 3000);
+    const morning = advance(early, 31 * 60, { noRandomIncidents: true });
+    expect(new Date(morning.now).getHours()).toBe(6);
+    expect(morning.zones.picking.staffActual).toBeGreaterThan(0);
+    expect(morning.zones.picking.utilization).toBeGreaterThan(0.3);
+    expect(morning.kpis.throughput).toBeGreaterThan(2000);
   });
 
   it('ist rein funktional und deterministisch', () => {

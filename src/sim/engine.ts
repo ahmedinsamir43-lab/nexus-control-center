@@ -15,7 +15,8 @@ import type {
   AssetState, FlowClass, HourBucket, Kpis, OrderRow, SimState, Snapshot, Status, ZoneId, ZoneState,
 } from '../domain/types';
 import {
-  buildTours, dayKeyOf, hourOf, minuteOfDay, minutesUntil, planRate, planVolume, shiftEnd, shiftStart, startOfDay,
+  buildTours, dayKeyOf, hourOf, intakeRate, intakeVolume, isOperating, isOperatingHour, minuteOfDay, minutesUntil, planRate, planVolume,
+  previousShifts, shiftAt, shiftEnd, startOfDay,
 } from './demand';
 import { availFactor, createIncident, isActive, orderShare, progressIncidents, type IncidentSpec } from './incidents';
 
@@ -108,14 +109,15 @@ function baseState(t0: number, seed: number): SimState {
   const zones = Object.fromEntries(
     ZONE_IDS.map((z) => [z, initialZone(z, z === 'picking' || z === 'packing' ? 1 : 0)]),
   ) as Record<ZoneId, ZoneState>;
+  if (!isOperatingHour(hour0)) for (const z of ZONE_IDS) zones[z].staffActual = 0;
   const assets: Record<string, AssetState> = Object.fromEntries(ASSETS.map((a) => [a.id, initialAsset(a.id, t0)]));
   const received = {
-    online: planVolume('online', 0, hour0),
+    online: intakeVolume(0, hour0),
     store: planVolume('store', 0, hour0),
     returns: planVolume('returns', 0, hour0),
   };
   const hours: HourBucket[] = Array.from({ length: 24 }, (_, hour) => {
-    if (hour >= Math.floor(hour0)) return { hour, plan: 0, actual: 0, returns: 0 };
+    if (hour >= Math.floor(hour0) || !isOperatingHour(hour)) return { hour, plan: 0, actual: 0, returns: 0 };
     const plan = planVolume('online', hour, hour + 1) + planVolume('store', hour, hour + 1) + planVolume('returns', hour, hour + 1);
     return { hour, plan, actual: plan * (0.975 + hash01(`h${hour}`) * 0.045), returns: planVolume('returns', hour, hour + 1) };
   });
@@ -287,22 +289,31 @@ function stepInPlace(s: SimState, dtSec: number, o: StepOptions): void {
 
   // 2. Störungen: Lebenszyklus und zufällige Neuzugänge.
   progressIncidents(s);
-  if (!o.deterministic && !o.noRandomIncidents && s.now >= s.nextIncidentAt) {
+  const operating = isOperating(s.now);
+  if (!o.deterministic && !o.noRandomIncidents && operating && s.now >= s.nextIncidentAt) {
     s.nextIncidentAt = s.now + (11 + rand(s) * 24) * 60_000;
     if (s.incidents.filter((i) => isActive(i) && !i.planned).length < 4) spawnRandomIncident(s);
   }
 
   // 3. Personal: kleine Schwankungen, Schichtwechsel setzt auf Plan zurück.
-  if (!o.deterministic && s.now >= s.nextStaffAt) {
+  if (!o.deterministic && operating && s.now >= s.nextStaffAt) {
     s.nextStaffAt = s.now + (14 + rand(s) * 22) * 60_000;
     const z = s.zones[ZONE_IDS[Math.floor(rand(s) * ZONE_IDS.length)]];
     const delta = rand(s) < 0.5 ? -1 : 1;
     z.staffActual = clamp(z.staffActual + delta, z.staffPlan - 2, z.staffPlan + 2);
   }
-  for (const boundary of [360, 840, 1320]) {
-    if (prevDayMin < boundary && minuteOfDay(s.now) >= boundary && !o.deterministic) {
-      for (const id of ZONE_IDS) s.zones[id].staffActual = s.zones[id].staffPlan + (rand(s) < 0.25 ? 1 : rand(s) < 0.12 ? -1 : 0);
+  // Schichtbeginn 06:00 und Schichtwechsel 14:00: Besetzung um den Plan.
+  for (const boundary of [360, 840]) {
+    if (prevDayMin < boundary && minuteOfDay(s.now) >= boundary) {
+      for (const id of ZONE_IDS) {
+        const z = s.zones[id];
+        z.staffActual = z.staffPlan + (o.deterministic ? 0 : rand(s) < 0.25 ? 1 : rand(s) < 0.12 ? -1 : 0);
+      }
     }
+  }
+  // 22:00 Feierabend – erst im Schritt nach Schichtende, damit der Schichtbericht noch die Besetzung der Spätschicht liest.
+  if (!operating && !isOperatingHour(Math.floor(prevDayMin / 60))) {
+    for (const id of ZONE_IDS) s.zones[id].staffActual = 0;
   }
 
   // 4. Wirksame Kapazität je Bereich.
@@ -311,13 +322,14 @@ function stepInPlace(s: SimState, dtSec: number, o: StepOptions): void {
     const def = ZONE_BY_ID[id];
     z.availFactor = availFactor(s, id);
     const staff = 1 - def.staffSensitivity + def.staffSensitivity * Math.min(1.12, z.staffActual / z.staffPlan);
-    z.effCapacity = def.capacity * z.availFactor * staff;
+    z.effCapacity = operating ? def.capacity * z.availFactor * staff : 0;
   }
 
   // 5. Nachfrage und Auftragsfreigabe.
   const source: Record<FlowClass, number> = emptyByClass();
   for (const c of CLASSES) {
-    const demand = planRate(c, hour) * s.demandFactor * (1 + s.drift[c]);
+    // Online-Bestellungen gehen rund um die Uhr ein; alles andere folgt dem Betriebsplan.
+    const demand = (c === 'online' ? intakeRate(hour) : planRate(c, hour)) * s.demandFactor * (1 + s.drift[c]);
     if (c === 'online' || c === 'store') {
       s.pool[c] += demand * dtH;
       s.received[c] += demand * dtH;
@@ -362,7 +374,7 @@ function stepInPlace(s: SimState, dtSec: number, o: StepOptions): void {
     });
     z.arrivals = arrivals;
     z.throughput = CLASSES.reduce((a, c) => a + z.rate[c], 0);
-    const rho = z.effCapacity > 0 ? clamp(z.throughput / z.effCapacity, 0, 1) : 1;
+    const rho = !operating ? 0 : z.effCapacity > 0 ? clamp(z.throughput / z.effCapacity, 0, 1) : 1;
     z.utilization += (rho - z.utilization) * Math.min(1, dtSec / 90);
     const fluid = CLASSES.reduce((a, c) => a + z.queue[c], 0);
     const wip = ZONE_BY_ID[id].capacity * 0.006 * (z.utilization / (1 - Math.min(z.utilization, 0.96)));
@@ -546,6 +558,7 @@ function updateAssets(s: SimState, minuteCrossed: boolean): void {
   const statusOf = (i: (typeof s.incidents)[number]): Status =>
     i.planned ? 'maintenance' : i.priority === 'critical' || i.priority === 'high' ? 'critical' : 'warn';
   const wob = (id: string) => Math.sin(s.now / (60_000 + hash01(id) * 90_000) + hash01(id) * 40) * 0.035;
+  const operating = isOperating(s.now);
 
   for (const e of EQUIPMENT) {
     const z = s.zones[e.zone];
@@ -556,7 +569,9 @@ function updateAssets(s: SimState, minuteCrossed: boolean): void {
     const loss = inc ? Math.min(0.9, inc.impact * 3) : 0;
     st.incidentId = inc ? inc.id : null;
     st.status = inc ? statusOf(inc) : z.status === 'critical' ? 'warn' : 'ok';
-    st.utilization = inc && !inc.planned ? clamp(Math.max(z.utilization, 0.96) + wob(e.id) * 0.3, 0, 1) : clamp(z.utilization * (0.9 + 0.2 * hash01(e.id)) + wob(e.id), 0.02, 1);
+    st.utilization = !operating ? 0
+      : inc && !inc.planned ? clamp(Math.max(z.utilization, 0.96) + wob(e.id) * 0.3, 0, 1)
+        : clamp(z.utilization * (0.9 + 0.2 * hash01(e.id)) + wob(e.id), 0.02, 1);
     st.throughput = z.throughput * def.unitFactor * share * (1 - loss);
     st.backlog = z.backlog * share * (inc ? 2.2 : 1);
     const target = inc && !inc.planned ? 100 * (1 - loss) : 97.8 + hash01(e.id) * 2.1;
@@ -573,7 +588,9 @@ function updateAssets(s: SimState, minuteCrossed: boolean): void {
       const serial = c.kind === 'drive' || c.kind === 'scanner' || c.kind === 'switch' || c.kind === 'controller' || c.kind === 'buffer';
       cs.incidentId = own ? own.id : null;
       cs.status = own ? statusOf(own) : inc && inc.assetId === e.id ? 'warn' : 'ok';
-      cs.utilization = own && !own.planned ? clamp(0.35 + wob(c.id), 0, 1) : clamp(st.utilization * (0.92 + 0.16 * hash01(c.id)) + wob(c.id), 0.02, 1);
+      cs.utilization = !operating ? 0
+        : own && !own.planned ? clamp(0.35 + wob(c.id), 0, 1)
+          : clamp(st.utilization * (0.92 + 0.16 * hash01(c.id)) + wob(c.id), 0.02, 1);
       cs.throughput = (serial ? st.throughput : st.throughput / peers[c.kind]) * (1 - closs);
       cs.backlog = own ? st.backlog : st.backlog / Math.max(1, e.components.length);
       const ctarget = own && !own.planned ? 100 * (1 - closs) : 98 + hash01(c.id) * 1.9;
@@ -617,7 +634,7 @@ function snapshot(s: SimState): Snapshot {
     openOrders: s.kpis.openOrders, ordersToday: s.kpis.ordersToday, shipBacklog: s.shipBacklog,
     returnsIn: planRate('returns', hour) * (1 + s.drift.returns),
     demand: {
-      online: planRate('online', hour) * (1 + s.drift.online),
+      online: intakeRate(hour) * (1 + s.drift.online),
       store: planRate('store', hour) * (1 + s.drift.store),
       returns: planRate('returns', hour) * (1 + s.drift.returns),
     },
@@ -659,8 +676,8 @@ const SEED_INCIDENTS: { atMinBeforeNow: number; spec: IncidentSpec }[] = [
  * Startzustand: simuliert die letzten acht Stunden im Minutenraster vor,
  * damit Trends, Replay und Analytics sofort eine Historie haben.
  */
-/** true, wenn zwischen den beiden Zeitpunkten ein Schichtwechsel liegt. */
-export const crossedShiftEnd = (prevMs: number, nowMs: number): boolean => shiftEnd(prevMs) <= nowMs;
+/** true, wenn zwischen den beiden Zeitpunkten eine Arbeitsschicht endet (das Ende der Betriebsruhe zählt nicht). */
+export const crossedShiftEnd = (prevMs: number, nowMs: number): boolean => shiftAt(prevMs).id !== 0 && shiftEnd(prevMs) <= nowMs;
 
 export function createInitialState(nowMs: number, seed = 20261): SimState {
   const MIN = 480;
@@ -675,27 +692,55 @@ export function createInitialState(nowMs: number, seed = 20261): SimState {
     for (const seedInc of SEED_INCIDENTS) if (seedInc.atMinBeforeNow === m - 1) createIncident(s, seedInc.spec);
   }
   s.nextIncidentAt = s.now + 9 * 60_000;
-  // Startbesetzung der Demo: 142 Ist bei 140 Plan.
-  for (const id of ZONE_IDS) s.zones[id].staffActual = s.zones[id].staffPlan + (id === 'picking' || id === 'packing' ? 1 : 0);
+  // Startbesetzung der Demo: 142 Ist bei 140 Plan (in der Betriebsruhe niemand).
+  for (const id of ZONE_IDS) s.zones[id].staffActual = isOperating(s.now) ? s.zones[id].staffPlan + (id === 'picking' || id === 'packing' ? 1 : 0) : 0;
   return s;
 }
 
 /**
- * Simuliert die beiden Schichten vor der laufenden Schicht in einem eigenen Lauf (mit einer
- * Stunde Einschwingzeit) und ruft `onShiftEnd` direkt nach jedem Schichtende auf – mit dem
- * Zustand samt vollständigem Schichtverlauf. Daraus entsteht beim Start das Archiv der
- * automatisch erstellten Schichtberichte. Störungsnummern liegen vor denen des Live-Laufs.
+ * Simuliert die beiden letzten Arbeitsschichten vor dem laufenden Abschnitt in einem eigenen Lauf
+ * (mit einer Stunde Einschwingzeit; eine Betriebsruhe dazwischen läuft mit) und ruft `onShiftEnd`
+ * direkt nach jedem Schichtende auf – mit dem Zustand samt vollständigem Schichtverlauf. Daraus
+ * entsteht beim Start das Archiv der automatisch erstellten Schichtberichte. Störungsnummern liegen
+ * vor denen des Live-Laufs.
  */
 export function simulatePastShifts(nowMs: number, onShiftEnd: (s: SimState, endedAt: number) => void, seed = 20262): void {
   const WARMUP = 60;
-  const SHIFT_MIN = 480;
-  const s = baseState(shiftStart(nowMs) - (2 * SHIFT_MIN + WARMUP) * 60_000, seed);
+  const shifts = previousShifts(nowMs, 2);
+  const start = shifts[shifts.length - 1].from - WARMUP * 60_000;
+  const end = shifts[0].to;
+  const s = baseState(start, seed);
   s.incidentSeq = Math.max(1, 400 + Math.floor(hash01('20261') * 500) - 150);
-  for (let m = 0; m < WARMUP + 2 * SHIFT_MIN; m++) {
+  const minutes = Math.round((end - start) / 60_000);
+  for (let m = 0; m < minutes; m++) {
     const before = s.now;
-    stepInPlace(s, 60, {});
+    stepInPlace(s, 60, { light: !isOperating(before) });
     if (m >= WARMUP && crossedShiftEnd(before, s.now)) onShiftEnd(s, shiftEnd(before));
   }
+}
+
+let typicalDay: Record<ZoneId, number[]> | null = null;
+
+/**
+ * Typischer Tagesverlauf der Auslastung je Bereich (Stundenmittel für 0–23 Uhr) im Zweischichtbetrieb:
+ * ein Tag mit derselben Engine, ohne Zufall und ohne Störungen, nach einem halben Tag Einschwingzeit.
+ * Grundlage der Monatsansicht; wird einmal berechnet und dann zwischengespeichert.
+ */
+export function typicalDayProfile(): Record<ZoneId, number[]> {
+  if (typicalDay) return typicalDay;
+  const day = startOfDay(new Date(2026, 11, 8).getTime());
+  const s = baseState(day - 12 * 3600_000, 41001);
+  const sum = Object.fromEntries(ZONE_IDS.map((z) => [z, Array(24).fill(0)])) as Record<ZoneId, number[]>;
+  const n = Array(24).fill(0);
+  for (let m = 0; m < 36 * 60; m++) {
+    stepInPlace(s, 60, { deterministic: true, light: true });
+    if (s.now <= day) continue;
+    const h = new Date(s.now - 1).getHours();
+    n[h] += 1;
+    for (const z of ZONE_IDS) sum[z][h] += s.zones[z].utilization;
+  }
+  typicalDay = Object.fromEntries(ZONE_IDS.map((z) => [z, sum[z].map((v, h) => (n[h] ? v / n[h] : 0))])) as Record<ZoneId, number[]>;
+  return typicalDay;
 }
 
 /** Simulation um `dtSec` Sekunden fortschreiben (rein funktional: gibt einen neuen Zustand zurück). */

@@ -16,7 +16,7 @@ import {
 import type { Incident, Status } from '../domain/types';
 import { C, CHANNEL_COLOR, STATUS_COLOR } from '../lib/colors';
 import { fmt1, fmtDuration, fmtInt, fmtPct, fmtTime } from '../lib/format';
-import { formatDayMinute, shiftEnd } from '../sim/demand';
+import { formatDayMinute, shiftAt, shiftEnd } from '../sim/demand';
 import { useNexus, type View } from '../store/useNexus';
 
 /* ---------- KPI-Karte ---------- */
@@ -317,7 +317,7 @@ export default function OverviewPage() {
               <Meter key={z} value={sim.zones[z].utilization} color={utilColor(sim.zones[z].utilization)} height={7} label={ZONE_BY_ID[z].name} right={fmtPct(sim.zones[z].utilization * 100, 0)} />
             ))}
             <div className="mt-auto flex items-center gap-2 text-[13.5px] text-mute">
-              <Clock className="size-[17px]" aria-hidden />Schichtende {fmtTime(shiftEnd(sim.now))} Uhr · noch {fmtDuration((shiftEnd(sim.now) - sim.now) / 60000)}
+              <Clock className="size-[17px]" aria-hidden />{shiftAt(sim.now).id === 0 ? 'Betriebsruhe bis' : 'Schichtende'} {fmtTime(shiftEnd(sim.now))} Uhr · noch {fmtDuration((shiftEnd(sim.now) - sim.now) / 60000)}
             </div>
           </div>
         </Panel>

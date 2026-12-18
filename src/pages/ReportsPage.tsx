@@ -1,7 +1,7 @@
 /**
- * Schichtberichte: werden zum Schichtende (06:00, 14:00, 22:00 Uhr) automatisch aus der
- * Simulation erstellt und archiviert. Die laufende Schicht ist jederzeit als Zwischenstand
- * abrufbar. Kern jedes Berichts sind die Kennzahlen Soll/Ist mit Bewertung.
+ * Schichtberichte: werden zum Ende der Früh- und der Spätschicht (14:00 und 22:00 Uhr) automatisch
+ * aus der Simulation erstellt und archiviert. Die laufende Schicht ist jederzeit als Zwischenstand
+ * abrufbar; in der Betriebsruhe gibt es keinen Zwischenstand. Kern jedes Berichts sind die Kennzahlen Soll/Ist mit Bewertung.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CircleCheck, Copy, FileText, History, OctagonAlert, Radio, TriangleAlert } from 'lucide-react';
@@ -12,7 +12,7 @@ import { Empty, Legend, PageHeader, Panel, cx } from '../components/ui';
 import type { Status } from '../domain/types';
 import { C, STATUS_COLOR } from '../lib/colors';
 import { fmtDate, fmtInt, fmtPct, fmtSigned, fmtTime } from '../lib/format';
-import { shiftEnd } from '../sim/demand';
+import { nextShiftEnd, shiftAt, shiftEnd } from '../sim/demand';
 import { useNexus } from '../store/useNexus';
 
 const VERDICT_LABEL: Record<Status, string> = { ok: 'Alle Ziele erreicht', warn: 'Ziele knapp verfehlt', critical: 'Ziele deutlich verfehlt', maintenance: 'Alle Ziele erreicht' };
@@ -242,9 +242,11 @@ export default function ReportsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const live = useMemo(() => shiftReport(useNexus.getState().sim), [liveKey]);
 
-  const current = selected === 'live' ? live : reports.find((r) => r.id === selected) ?? live;
+  // In der Betriebsruhe läuft keine Schicht: dann steht der zuletzt archivierte Bericht im Vordergrund.
+  const resting = shiftAt(sim.now).id === 0;
+  const current = (selected === 'live' && !resting ? live : reports.find((r) => r.id === selected) ?? (resting ? reports[0] : undefined)) ?? live;
   const isLive = current === live;
-  const next = shiftEnd(sim.now);
+  const next = nextShiftEnd(sim.now);
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
@@ -253,14 +255,20 @@ export default function ReportsPage() {
       <div className="flex min-h-0 flex-1 gap-3">
         <div className="flex w-[330px] shrink-0 flex-col gap-3 max-[1500px]:w-[290px]">
           <Panel title="Berichte" icon={<FileText />} hint={`${reports.length} archiviert`} className="min-h-0 flex-1" bodyClassName="scroll-y flex flex-col gap-2">
-            <ReportItem rep={live} live selected={isLive} onSelect={() => selectReport('live')} />
+            {resting ? (
+              <div className="rounded-lg border border-dashed border-line2 px-3 py-2.5 text-[13px] text-mute">
+                <span className="font-semibold text-ink">Betriebsruhe</span> bis {fmtTime(shiftEnd(sim.now))} Uhr – keine laufende Schicht.
+              </div>
+            ) : (
+              <ReportItem rep={live} live selected={isLive} onSelect={() => selectReport('live')} />
+            )}
             <div className="label mt-1 px-1">Abgeschlossene Schichten</div>
             {reports.length === 0 && <Empty>Archiv wird aufgebaut …</Empty>}
             {reports.map((r) => <ReportItem key={r.id} rep={r} selected={!isLive && current.id === r.id} onSelect={() => selectReport(r.id)} />)}
           </Panel>
           <div className="panel shrink-0 px-3.5 py-3 text-[12.5px] leading-snug text-mute">
             <div className="mb-1 flex items-center gap-1.5 font-semibold text-ink"><Radio className="size-4 text-cyan" aria-hidden /> Automatische Erstellung</div>
-            Zum Schichtende um 06:00, 14:00 und 22:00 Uhr erstellt der Leitstand den Bericht ohne Zutun und legt ihn hier ab.
+            Zum Ende der Frühschicht (14:00 Uhr) und der Spätschicht (22:00 Uhr) erstellt der Leitstand den Bericht ohne Zutun und legt ihn hier ab. Nachts ruht der Betrieb.
             Nächster Bericht: <span className="tnum text-ink">{fmtDate(next)} {fmtTime(next)} Uhr</span>. Mit 60× im Kopfbereich lässt sich der Wechsel beschleunigt beobachten.
           </div>
         </div>

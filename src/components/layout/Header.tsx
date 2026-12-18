@@ -50,9 +50,9 @@ export function Header() {
         </span>
         <span className="hidden h-5 w-px bg-line2 lg:block" />
         <span className="hidden items-center gap-1.5 lg:flex"><CalendarDays className="size-[17px] text-mute" />{fmtDate(now)}</span>
-        <span className="tnum flex items-center gap-1.5"><Clock className="size-[17px] text-mute" />{fmtTime(now)}</span>
+        <span className="tnum flex items-center gap-1.5" title="Uhrzeit der Simulation (Demo). Der Standort arbeitet im Zweischichtbetrieb von 06:00 bis 22:00 Uhr; außerhalb dieser Zeit startet die Demo acht Stunden früher in der Spätschicht."><Clock className="size-[17px] text-mute" />{fmtTime(now)}</span>
         <span className="hidden h-5 w-px bg-line2 xl:block" />
-        <span className="hidden items-center gap-1.5 xl:flex"><Users className="size-[17px] text-mute" />Schicht {shift.id} ({pad(shift.from)} – {pad(shift.to)})</span>
+        <span className="hidden items-center gap-1.5 xl:flex"><Users className="size-[17px] text-mute" />{shift.name} ({pad(shift.from)} – {pad(shift.to)})</span>
         <span className="hidden h-5 w-px bg-line2 xl:block" />
         <span className="hidden items-center gap-2 xl:flex" title="Gesamtstatus aller Bereiche">
           <StatusDot status={worst} pulse />

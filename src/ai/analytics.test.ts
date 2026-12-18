@@ -3,7 +3,7 @@ import { ZONE_IDS, findComponent } from '../data/layout';
 import type { SimState, ZoneId } from '../domain/types';
 import { advance, createInitialState, mutate } from '../sim/engine';
 import { createIncident } from '../sim/incidents';
-import { shiftEnd } from '../sim/demand';
+import { shiftAt, shiftEnd } from '../sim/demand';
 import {
   atRiskOrders, bottleneckForecast, currentBottleneck, detectAnomalies, incidentFrequency, planVsActual, recommendations,
   currentShiftZoneUtil, regressionSlope, shiftReport, staffingAdvice, throughputGapCauses, trends,
@@ -247,8 +247,9 @@ describe('Analysefunktionen', () => {
     expect(rep.to - rep.from).toBe(8 * 3_600_000);
     expect(rep.subtitle).toContain('abgeschlossen');
     expect(rep.text).toContain('Übergabe an die Folgeschicht');
-    // Die laufende Schicht ist danach die Nachtschicht.
-    expect(shiftReport(sim).shiftName).toBe('Nachtschicht');
+    // Danach ruht der Betrieb bis 06:00 Uhr (Zweischichtbetrieb).
+    expect(shiftAt(sim.now).id).toBe(0);
+    expect(shiftAt(sim.now).name).toBe('Betriebsruhe');
   });
 
   it('eine eingefügte kritische Störung erscheint sofort als Empfehlung und in der Prognose', () => {
