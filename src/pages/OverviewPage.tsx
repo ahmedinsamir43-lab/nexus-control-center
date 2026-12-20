@@ -7,7 +7,6 @@ import {
   ArrowRight, ChevronRight, CircleCheck, ClipboardList, Clock, Cog, Gauge, Info, OctagonAlert, Timer, TriangleAlert, Truck, Undo2, Users,
 } from 'lucide-react';
 import { liveKpiStatus } from '../ai/analytics';
-import { SituationCard } from '../components/analytics/SituationCard';
 import { BarChart, Donut, LineChart, Ring, Sparkline } from '../components/charts';
 import { TwinView } from '../components/twin/TwinView';
 import { Delta, Empty, Meter, Panel, PriorityBadge, Segmented, StatusDot, cx, utilColor } from '../components/ui';
@@ -124,16 +123,13 @@ export default function OverviewPage() {
   return (
     <div className="scroll-y flex h-full flex-col gap-3 p-3">
       {/* KPI-Leiste */}
-      <div className="grid shrink-0 grid-cols-5 gap-3 max-[1100px]:grid-cols-3">
+      <div data-tour="kpis" className="grid shrink-0 grid-cols-5 gap-3 max-[1100px]:grid-cols-3">
         <KpiCard icon={<ClipboardList />} label="Aufträge heute" value={fmtInt(k.ordersToday)} delta={<Delta value={ordersVsPlan(sim)} />} deltaNote="ggü. Plan" series={d.intake} status="ok" onClick={() => setView('orders')} />
         <KpiCard icon={<Gauge />} label="Durchsatz Aufträge/h" value={fmtInt(k.throughput)} delta={<Delta value={d.throughput.pct} />} deltaNote="ggü. Vorstunde" series={d.sThroughput} status={st.throughput} onClick={() => setView('analytics')} />
         <KpiCard icon={<CircleCheck />} label="SLA termingerecht" value={fmtPct(k.sla)} delta={<Delta value={d.sla.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" series={d.sSla} status={st.sla} onClick={() => setView('shipping')} />
         <KpiCard icon={<Cog />} label="Anlagenverfügbarkeit" value={fmtPct(k.availability)} delta={<Delta value={d.availability.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" series={d.sAvail} status={st.availability} onClick={() => setView('automation')} />
         <KpiCard icon={<Truck />} label="Offene Aufträge" value={fmtInt(k.openOrders)} delta={<Delta value={d.open.pct} goodWhen="down" />} deltaNote="ggü. Vorstunde" series={d.sOpen} status={st.open} onClick={() => setView('orders')} />
       </div>
-
-      {/* Lagebild: Zustand in einem Satz und die wichtigste Maßnahme */}
-      <SituationCard />
 
       {/* 3D-Lager + rechte Spalte */}
       <div className="flex min-h-[300px] flex-1 gap-3">

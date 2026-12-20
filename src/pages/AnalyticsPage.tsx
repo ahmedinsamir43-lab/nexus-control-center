@@ -1,5 +1,5 @@
 /**
- * Analytics & KI: Assistent links, rechts Empfehlungen, Engpassprognose, Plan-Ist-Vergleich,
+ * Analytics & KI: Lagebild oben, Assistent links, rechts Empfehlungen, Engpassprognose, Plan-Ist-Vergleich,
  * Anomalien, Trends und Schichtbericht. Alle Aussagen stammen aus `ai/analytics` (Demo-Daten).
  */
 import { useCallback, useMemo, useState } from 'react';
@@ -8,6 +8,7 @@ import {
 } from '../ai/analytics';
 import { AssistantPanel } from '../components/analytics/AssistantPanel';
 import { ShiftReportPanel } from '../components/analytics/ShiftReportPanel';
+import { SituationCard } from '../components/analytics/SituationCard';
 import { AnomaliesPanel, ForecastPanel, PlanActualPanel, RecommendationsPanel, TrendsPanel } from '../components/analytics/panels';
 import { analysisKey } from '../components/analytics/shared';
 import { PageHeader } from '../components/ui';
@@ -43,6 +44,8 @@ export default function AnalyticsPage() {
         title="Analytics & KI"
         subtitle="Assistent, Handlungsempfehlungen, Prognose und Auswertungen aus dem aktuellen Stand des Leitstands"
       />
+      {/* Lagebild: Zustand in einem Satz und die wichtigste Maßnahme */}
+      <SituationCard />
       <div className="flex min-h-0 flex-1 gap-3">
         <AssistantPanel className="h-full w-[36%] min-w-[360px] max-w-[660px] shrink-0" />
 

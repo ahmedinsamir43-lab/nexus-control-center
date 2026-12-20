@@ -1,6 +1,6 @@
 /**
- * Lagebild der Übersicht: ein Satz zum Gesamtzustand und die wichtigste Maßnahme mit einem Knopf.
- * Nutzt dieselben Empfehlungen wie „Analytics & KI“ – hier steht nur die erste davon.
+ * Lagebild: ein Satz zum Gesamtzustand und die wichtigste Maßnahme mit einem Knopf.
+ * Steht oben auf „Analytics & KI“ und nutzt dieselben Empfehlungen wie die Liste darunter.
  */
 import { useMemo, useState } from 'react';
 import { ArrowRight, Check, CircleCheck, Moon, OctagonAlert, TriangleAlert, Undo2 } from 'lucide-react';
@@ -16,6 +16,7 @@ const STATUS_ICON: Record<Status, typeof CircleCheck> = { ok: CircleCheck, warn:
 export function SituationCard({ className }: { className?: string }) {
   const sim = useNexus((s) => s.sim);
   const setView = useNexus((s) => s.setView);
+  const onAnalytics = useNexus((s) => s.view === 'analytics');
   const runAction = useRunAction();
   const [done, setDone] = useState<{ text: string; ok: boolean; undo: RecommendationAction } | null>(null);
 
@@ -95,7 +96,7 @@ export function SituationCard({ className }: { className?: string }) {
               <Undo2 className="size-3.5" aria-hidden /> Rückgängig
             </button>
           )}
-          {s.more > 0 && (
+          {s.more > 0 && !onAnalytics && (
             <button type="button" className="btn justify-center" onClick={() => setView('analytics')} title="Alle Handlungsempfehlungen mit Datengrundlage öffnen">
               {s.more} weitere {s.more === 1 ? 'Empfehlung' : 'Empfehlungen'}
             </button>

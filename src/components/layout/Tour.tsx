@@ -16,8 +16,8 @@ interface TourStep {
 
 export const TOUR_STEPS: TourStep[] = [
   {
-    view: 'overview', target: 'lagebild', title: 'Lagebild',
-    text: 'Hier steht in einem Satz, wie der Betrieb gerade läuft, und daneben die wichtigste Maßnahme. Der Knopf führt sie aus oder öffnet die betroffene Stelle. Alle Zahlen sind simulierte Demo-Daten.',
+    view: 'overview', target: 'kpis', title: 'Übersicht',
+    text: 'Die fünf wichtigsten Kennzahlen des Tages mit ihrem Verlauf. Ein Klick auf eine Karte öffnet die Details dazu. Alle Zahlen sind simulierte Demo-Daten.',
   },
   {
     view: 'overview', target: 'twin', title: '3D-Modell des Lagers',
