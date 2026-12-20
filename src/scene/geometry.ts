@@ -121,6 +121,19 @@ export function inclineLine(out: BoxItem[], a: Vec3, c: Vec3, opts: { w?: number
   }
 }
 
+/** Gemeinsame Maße der vier Packlinien und des Kartonaufrichters. */
+const PACK_LINE = {
+  /** Packplätze entlang der Linie (x). */
+  desks: [15, 18, 21, 24, 27],
+  /** Etikettierer. */
+  labelX: 29.5,
+  /** Westkante des Abförderers – hier mündet das Paketband. */
+  outX: 31.9,
+  /** Verteilband für Leerkartons am Kartonaufrichter. */
+  cartonX: 11.9,
+  cartonY: 1.7,
+};
+
 /** Behälter hinter den Prüfplätzen: Farbe der Einstufung (A-Ware, B-Ware, Sperrlager) und Füllhöhe. */
 const QC_BINS: [string, number][] = [['#9887ef', 0.3], ['#20c8e8', 0.14], ['#5f6f89', 0.1]];
 
@@ -403,6 +416,42 @@ export function buildEquipment(e: EquipmentDef): EquipmentGeometry {
           glow.push(b(cx + 1.12, 1.7, cz + dz, 0.04, 0.5, 0.9, SC.glow));
           for (let i = 0; i < 3; i++) boxes.push(b(cx + 0.2, 0.2 + i * 0.36, cz + dz * 0.3 + (dz > 0 ? -1 : 1) * 0.2, 1.2, 0.3, 1.6, pick(SC.carton, r)));
         }
+        // Verteilband: bringt die aufgerichteten Kartons zu den Kartonbändern der vier Packlinien
+        conveyorLine(boxes, [PACK_LINE.cartonX, -3.35], [PACK_LINE.cartonX, 10.05], { w: 0.55, y: PACK_LINE.cartonY });
+        for (const side of [-0.28, 0.28]) boxes.push(b(PACK_LINE.cartonX + side, PACK_LINE.cartonY + 0.16, 3.35, 0.05, 0.1, 13.4, SC.steelLight));
+        for (const dz of [-4, 4]) boxes.push(b(cx + 1.4, PACK_LINE.cartonY + 0.02, cz + dz, 0.6, 0.2, 0.55, SC.steel));
+      } else if (e.id.startsWith('pc-line')) {
+        // Packlinie: Unten läuft das Paketband durch bis zum Abförderer, oben bringt ein schmales Band
+        // die Leerkartons vom Kartonaufrichter. Jeder Packplatz steht direkt am Band und schiebt das
+        // fertige Paket über eine Rollenplatte darauf; vor dem Abförderer sitzt der Etikettierer.
+        const P = PACK_LINE;
+        const zBelt = cz - 0.55;
+        const zCarton = cz - 0.75;
+        conveyorLine(boxes, [cx - sx / 2, zBelt], [P.outX, zBelt], { w: 0.9 });
+        for (const side of [-0.45, 0.45]) boxes.push(b((cx - sx / 2 + P.outX) / 2, 0.97, zBelt + side, P.outX - cx + sx / 2, 0.12, 0.06, SC.steelLight));
+        conveyorLine(boxes, [P.cartonX, zCarton], [P.desks[P.desks.length - 1] + 0.6, zCarton], { w: 0.55, y: P.cartonY, legs: false });
+        for (const side of [-0.28, 0.28]) boxes.push(b((P.cartonX + P.desks[P.desks.length - 1] + 0.6) / 2, P.cartonY + 0.16, zCarton + side, P.desks[P.desks.length - 1] + 0.6 - P.cartonX, 0.1, 0.05, SC.steelLight));
+        for (let x = 13.5; x < 28; x += 3) {
+          boxes.push(b(x, P.cartonY / 2, cz - 1.12, 0.1, P.cartonY, 0.1, SC.steelDark), b(x, P.cartonY - 0.14, cz - 0.95, 0.1, 0.08, 0.44, SC.steelDark));
+        }
+        for (let x = 12.6; x < 27.4; x += 1.9) {
+          if (r() < 0.25) continue;
+          boxes.push(b(x + r() * 0.5, P.cartonY + 0.27, zCarton, 0.42, 0.26, 0.34, '#c9b089'));
+        }
+        for (const x of P.desks) {
+          workstation(boxes, glow, x, cz + 0.3, 1, r);
+          boxes.push(b(x + 0.35, 0.94, cz - 0.1, 0.62, 0.05, 0.5, SC.steelLight));
+        }
+        // Fertige Pakete auf dem Band – nach Osten werden es mehr, weil jeder Platz dazukommt
+        for (let x = 15.6; x < P.outX - 0.4; x += 0.95) {
+          if (Math.abs(x - P.labelX) < 0.5 || r() > 0.25 + ((x - 15) / 17) * 0.55) continue;
+          const h = 0.26 + r() * 0.2;
+          boxes.push(b(x, 0.93 + h / 2, zBelt, 0.5 + r() * 0.16, h, 0.42, pick(SC.carton, r)));
+        }
+        // Etikettierer: Portal über dem Paketband
+        for (const side of [-0.62, 0.62]) boxes.push(b(P.labelX, 0.95, zBelt + side, 0.14, 1.9, 0.14, SC.steelLight));
+        boxes.push(b(P.labelX, 1.9, zBelt, 0.3, 0.16, 1.4, SC.machine), b(P.labelX, 1.6, zBelt, 0.5, 0.44, 0.6, SC.machine));
+        glow.push(b(P.labelX - 0.26, 1.6, zBelt, 0.04, 0.26, 0.4, SC.glow));
       } else if (e.id === 'rt-qc') {
         // Zehn Prüfplätze an der Zuführlinie – bewusst ohne Figuren. Hinter jedem Tisch stehen drei
         // Behälter in den Farben der Einstufung: A-Ware, B-Ware und Sperrlager.
