@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { ChartColumn, ChevronRight, Cog, ScanSearch, Warehouse, Workflow } from 'lucide-react';
 import { BarChart, RankBars, Ring, StackBar } from '../components/charts';
-import { Meter, PageHeader, Panel, Stat, StatusTag, utilColor } from '../components/ui';
+import { QcBoard } from '../components/returns/QcBoard';
+import { Meter, PageHeader, Panel, Segmented, Stat, StatusTag, utilColor } from '../components/ui';
 import { LANES, NODE_BY_ID, RETURNS_PROCESS } from '../data/flows';
 import { ZONE_BY_ID } from '../data/layout';
 import { equipmentRows } from '../domain/selectors';
@@ -26,6 +27,8 @@ const laneRate = (laneOut: number[][], index: number, stages: number): number =>
 export default function ReturnsPage() {
   const sim = useNexus((s) => s.sim);
   const { goZone, goAsset } = useTwinLinks();
+  const tab = useNexus((s) => s.returnsTab);
+  const setTab = useNexus((s) => s.setReturnsTab);
 
   const r = sim.returns;
   const zone = sim.zones.returns;
@@ -73,8 +76,14 @@ export default function ReturnsPage() {
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
-      <PageHeader title="Retouren" subtitle="Retoureneingang, Qualitätsprüfung und Wiedereinlagerung in den Bestand" />
+      <PageHeader title="Retouren" subtitle="Retoureneingang, Qualitätsprüfung und Wiedereinlagerung in den Bestand">
+        <Segmented
+          ariaLabel="Ansicht der Retourenseite" value={tab} onChange={setTab}
+          options={[{ value: 'overview', label: 'Überblick' }, { value: 'qc', label: 'Qualitätsprüfung', title: 'Prüfplätze, Prüfbogen, Protokoll und Befunde' }]}
+        />
+      </PageHeader>
 
+      {tab === 'qc' ? <QcBoard /> : (
       <div className="scroll-y grid flex-1 grid-cols-12 gap-3 min-[1100px]:grid-rows-[auto_auto_minmax(560px,1fr)]">
         {/* Kennzahlen */}
         <div className="col-span-12 grid grid-cols-4 gap-3 min-[1600px]:grid-cols-7">
@@ -200,6 +209,7 @@ export default function ReturnsPage() {
         <div className="col-span-12 flex min-h-0 flex-col gap-3 min-[1100px]:col-span-5">
           <Panel
             title="Qualitätsprüfung" icon={<ScanSearch />} hint="Ergebnis der geprüften Retouren"
+            action={<button type="button" className="btn !h-[26px] !px-2 text-[12.5px]" onClick={() => setTab('qc')}>Prüfplätze ansehen</button>}
             className="min-h-[250px] flex-1" bodyClassName="flex flex-col justify-between gap-3"
           >
             <div className="grid grid-cols-2 gap-3">
@@ -234,6 +244,7 @@ export default function ReturnsPage() {
           </Panel>
         </div>
       </div>
+      )}
     </div>
   );
 }

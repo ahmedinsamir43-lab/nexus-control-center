@@ -9,6 +9,7 @@ import { demoStartTime, shiftEnd } from '../sim/demand';
 import { shiftReport, type ShiftReport } from '../ai/analytics';
 import { acknowledge, escalate, resolve } from '../sim/incidents';
 import { liveZoneViews, type ZoneView } from '../domain/selectors';
+import type { QcRecord } from '../domain/returnsQc';
 import type { FlowClass, Selection, SimState, Snapshot, TimeMode, ZoneId } from '../domain/types';
 
 export type View =
@@ -26,6 +27,8 @@ const viewFromHash = (): View => {
 
 /** Berichte der letzten sieben Tage (zwei Schichten je Tag). */
 const REPORT_ARCHIVE_MAX = 14;
+/** So viele Nachprüfungen des Leitstands bleiben im Prüfprotokoll. */
+const QC_MANUAL_MAX = 20;
 
 export type CameraCmd = { type: 'reset' | 'zoomIn' | 'zoomOut' | 'focus'; nonce: number };
 export type Speed = 1 | 10 | 60;
@@ -63,6 +66,10 @@ interface NexusStore {
   selectedReport: string;
   /** Aktueller Schritt des Rundgangs (0-basiert) oder null, wenn er nicht läuft. */
   tour: number | null;
+  /** Reiter der Retourenseite. */
+  returnsTab: 'overview' | 'qc';
+  /** Vom Leitstand abgeschlossene Nachprüfungen von Retouren, neueste zuerst. */
+  qcManual: QcRecord[];
 
   tick: (realSeconds: number) => void;
   setRunning: (v: boolean) => void;
@@ -70,6 +77,9 @@ interface NexusStore {
   initReports: () => void;
   selectReport: (id: string) => void;
   setTour: (step: number | null) => void;
+  setReturnsTab: (tab: 'overview' | 'qc') => void;
+  /** Nachprüfung ins Prüfprotokoll übernehmen. */
+  completeQc: (record: QcRecord) => void;
   dismissReportNotice: () => void;
   setSpeed: (v: Speed) => void;
   setView: (v: View) => void;
@@ -114,6 +124,8 @@ export const useNexus = create<NexusStore>((set, get) => ({
   reportNotice: null,
   selectedReport: 'live',
   tour: null,
+  returnsTab: 'overview',
+  qcManual: [],
 
   tick: (realSeconds) => {
     const { running, speed, sim } = get();
@@ -140,6 +152,8 @@ export const useNexus = create<NexusStore>((set, get) => ({
   },
   selectReport: (selectedReport) => set({ selectedReport }),
   setTour: (tour) => set({ tour }),
+  setReturnsTab: (returnsTab) => set({ returnsTab }),
+  completeQc: (record) => set((st) => ({ qcManual: [record, ...st.qcManual.filter((r) => r.id !== record.id)].slice(0, QC_MANUAL_MAX) })),
   dismissReportNotice: () => set({ reportNotice: null }),
   setRunning: (running) => set({ running }),
   setSpeed: (speed) => set({ speed }),
