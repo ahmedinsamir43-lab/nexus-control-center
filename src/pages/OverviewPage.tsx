@@ -6,6 +6,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import {
   ArrowRight, ChevronRight, CircleCheck, ClipboardList, Clock, Cog, Gauge, Info, OctagonAlert, Timer, TriangleAlert, Truck, Undo2, Users,
 } from 'lucide-react';
+import { liveKpiStatus } from '../ai/analytics';
+import { SituationCard } from '../components/analytics/SituationCard';
 import { BarChart, Donut, LineChart, Ring, Sparkline } from '../components/charts';
 import { TwinView } from '../components/twin/TwinView';
 import { Delta, Empty, Meter, Panel, PriorityBadge, Segmented, StatusDot, cx, utilColor } from '../components/ui';
@@ -102,13 +104,7 @@ export default function OverviewPage() {
   const tour = useMemo(() => nextTour(sim, 'online'), [sim]);
   const staff = useMemo(() => staffTotals(sim), [sim]);
 
-  const planRatio = k.planThroughput > 0 ? k.throughput / k.planThroughput : 1;
-  const st = {
-    throughput: (planRatio >= 0.97 ? 'ok' : planRatio >= 0.9 ? 'warn' : 'critical') as Status,
-    sla: (k.sla >= 97 ? 'ok' : k.sla >= 95 ? 'warn' : 'critical') as Status,
-    availability: (k.availability >= 98 ? 'ok' : k.availability >= 96 ? 'warn' : 'critical') as Status,
-    open: (k.openOrders < 14500 ? 'ok' : k.openOrders < 17000 ? 'warn' : 'critical') as Status,
-  };
+  const st = liveKpiStatus(k);
 
   // Auftragslage nach Kanal
   const channel = [
@@ -136,9 +132,14 @@ export default function OverviewPage() {
         <KpiCard icon={<Truck />} label="Offene Aufträge" value={fmtInt(k.openOrders)} delta={<Delta value={d.open.pct} goodWhen="down" />} deltaNote="ggü. Vorstunde" series={d.sOpen} status={st.open} onClick={() => setView('orders')} />
       </div>
 
+      {/* Lagebild: Zustand in einem Satz und die wichtigste Maßnahme */}
+      <SituationCard />
+
       {/* 3D-Lager + rechte Spalte */}
       <div className="flex min-h-[300px] flex-1 gap-3">
-        <TwinView title="Lagerübersicht – Materialfluss in Echtzeit" className="min-w-0 flex-1" />
+        <div data-tour="twin" className="flex min-w-0 flex-1">
+          <TwinView title="Lagerübersicht – Materialfluss in Echtzeit" className="min-w-0 flex-1" />
+        </div>
         <div className="scroll-y flex min-h-0 w-[340px] shrink-0 flex-col gap-3 max-[1500px]:w-[300px]">
           <Panel title="Aktive Störungen" icon={<TriangleAlert style={{ color: incidents.some((i) => !i.planned) ? C.danger : undefined }} />} action={<PanelLink to="incidents">Alle anzeigen</PanelLink>} bodyClassName="!px-2 scroll-y" className="max-h-[42%] shrink-0">
             {incidents.length === 0 ? <Empty>Keine aktiven Störungen.</Empty> : (

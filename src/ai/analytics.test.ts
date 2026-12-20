@@ -6,7 +6,7 @@ import { createIncident } from '../sim/incidents';
 import { shiftAt, shiftEnd } from '../sim/demand';
 import {
   atRiskOrders, bottleneckForecast, currentBottleneck, detectAnomalies, incidentFrequency, planVsActual, recommendations,
-  currentShiftZoneUtil, regressionSlope, shiftReport, staffingAdvice, throughputGapCauses, trends,
+  currentShiftZoneUtil, monthShiftUtil, monthStartOf, regressionSlope, shiftReport, shiftStaffProposal, situation, staffingAdvice, throughputGapCauses, trends,
 } from './analytics';
 
 const s0 = createInitialState(new Date(2026, 11, 8, 14, 37).getTime());
@@ -279,5 +279,43 @@ describe('Analysefunktionen', () => {
     expect(anomalies.some((a) => a.metric === 'plan')).toBe(true);
     expect(anomalies.some((a) => a.zone === 'shipping' && a.severity === 'critical')).toBe(true);
     expect(shiftReport(sim).text).toContain(id);
+  });
+  it('Lagebild: eine kritische Störung macht den Betrieb „gestört“ und steht als wichtigste Maßnahme oben', () => {
+    const { sim, id } = withSorterFault();
+    const sit = situation(sim, recommendations(sim));
+    expect(sit.status).toBe('critical');
+    expect(sit.resting).toBe(false);
+    expect(sit.headline).toContain('gestört');
+    expect(sit.top?.action).toEqual({ kind: 'openIncident', incidentId: id });
+    expect(sit.more).toBe(recommendations(sim).length - 1);
+  });
+
+  it('Lagebild: nachts meldet es die Betriebsruhe', () => {
+    const night = createInitialState(new Date(2026, 11, 8, 23, 30).getTime());
+    const sit = situation(night, recommendations(night));
+    expect(sit.resting).toBe(true);
+    expect(sit.status).toBe('maintenance');
+    expect(sit.headline).toContain('Betriebsruhe bis 06:00');
+  });
+
+  it('Besetzungsvorschlag: bringt beide Schichten näher an 80 % und bleibt in den Grenzen', () => {
+    const month = monthShiftUtil(monthStartOf(new Date(2026, 10, 15).getTime()), new Date(2026, 11, 8).getTime(), []);
+    const p = shiftStaffProposal(month);
+    expect(p.rows).toHaveLength(ZONE_IDS.length);
+    // Die Frühschicht ist höher ausgelastet als die Spätschicht: dort eher mehr, hier eher weniger Personal.
+    expect(p.early.delta).toBeGreaterThanOrEqual(0);
+    expect(p.late.delta).toBeLessThan(0);
+    expect(Math.abs(p.late.utilAfter - p.target)).toBeLessThan(Math.abs(p.late.util - p.target));
+    for (const r of p.rows) {
+      for (const sh of [r.early, r.late]) {
+        expect(sh.staff).toBeGreaterThanOrEqual(Math.ceil(r.plan * 0.6));
+        expect(sh.staff).toBeLessThanOrEqual(Math.floor(r.plan * 1.12));
+        expect(sh.delta).toBe(sh.staff - r.plan);
+        if (!r.adjustable) expect(sh.delta).toBe(0);
+        // Weniger Personal darf die Auslastung nicht über das Ziel treiben.
+        if (sh.delta < 0) expect(sh.utilAfter).toBeLessThanOrEqual(p.target + 1e-9);
+        if (sh.delta > 0) expect(sh.utilAfter).toBeLessThan(sh.util);
+      }
+    }
   });
 });

@@ -5,11 +5,23 @@
 import { useCallback, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { Evidence, Recommendation, RecommendationAction } from '../../ai/analytics';
-import { ZONE_BY_ID } from '../../data/layout';
+import { ZONE_BY_ID, ZONE_IDS } from '../../data/layout';
+import type { SimState } from '../../domain/types';
 import { C, PRIORITY_COLOR } from '../../lib/colors';
 import { useSize } from '../../lib/useSize';
+import { isActive } from '../../sim/incidents';
 import { useNexus } from '../../store/useNexus';
 import { Badge, cx } from '../ui';
+
+/**
+ * Schlüssel für die gedrosselte Analyse: alle 15 Simulationssekunden, sofort bei geänderten
+ * Störungen (inklusive Status) oder geändertem Personalstand.
+ */
+export const analysisKey = (sim: SimState): string => [
+  Math.floor(sim.now / 15_000),
+  sim.incidents.filter(isActive).map((i) => `${i.id}:${i.status}`).join(','),
+  ZONE_IDS.map((id) => sim.zones[id].staffActual).join('.'),
+].join('|');
 
 export interface ActionResult {
   ok: boolean;

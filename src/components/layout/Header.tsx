@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarDays, Clock, Maximize, Minimize, Pause, Play, Users } from 'lucide-react';
+import { CalendarDays, Clock, Compass, Maximize, Minimize, Pause, Play, Users } from 'lucide-react';
 import { SITE } from '../../data/layout';
 import { fmtDate, fmtTime } from '../../lib/format';
 import { openFaultCount } from '../../domain/selectors';
@@ -16,6 +16,7 @@ export function Header() {
   const worst = useNexus((s) => (Object.values(s.sim.zones).some((z) => z.status === 'critical') ? 'critical' : faults > 0 ? 'warn' : 'ok'));
   const setRunning = useNexus((s) => s.setRunning);
   const setSpeed = useNexus((s) => s.setSpeed);
+  const setTour = useNexus((s) => s.setTour);
   const [full, setFull] = useState(false);
   const shift = shiftAt(now);
   const pad = (h: number) => `${String(h).padStart(2, '0')}:00`;
@@ -58,6 +59,10 @@ export function Header() {
           <StatusDot status={worst} pulse />
           {worst === 'ok' ? 'Systeme normal' : `${faults} ${faults === 1 ? 'Störung' : 'Störungen'} aktiv`}
         </span>
+        <button type="button" className="btn" onClick={() => setTour(0)} title="Rundgang: der Leitstand in fünf Schritten erklärt" aria-label="Rundgang starten">
+          <Compass className="size-4" aria-hidden />
+          <span className="hidden 2xl:inline">Rundgang</span>
+        </button>
         <div className="flex items-center gap-1.5" title="Geschwindigkeit der Demo-Simulation">
           <button type="button" className="icon-btn" aria-label={running ? 'Simulation pausieren' : 'Simulation fortsetzen'} onClick={() => setRunning(!running)}>
             {running ? <Pause className="size-4" /> : <Play className="size-4" />}

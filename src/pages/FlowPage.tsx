@@ -216,7 +216,7 @@ export default function FlowPage() {
           <TwinView title="Material Flow – Warenfluss im Distributionszentrum" showFlow className={col.height > 0 ? 'h-full' : 'h-[60vh]'} onTraceProgress={setProgress} />
         </div>
         <HeightHandle height={twinHeight} min={TWIN_MIN} max={twinMax} onResize={resizeTwin} onReset={() => setTwinPref(null)} />
-        <div ref={chainRef} className="shrink-0">
+        <div ref={chainRef} data-tour="chains" className="shrink-0">
           <ProcessChains views={frame.zones} live={frame.live} time={frame.t} selected={selectedZone} onSelect={(z) => showIn3D(z)} onOpenBoard={() => setBoardOpen(true)} />
         </div>
         <ShiftUtilChart className="shrink-0" sim={sim} reports={reports} selected={selectedZone} onSelect={(z) => showIn3D(z)} />

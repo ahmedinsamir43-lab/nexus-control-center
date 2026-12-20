@@ -4,15 +4,18 @@
  * abrufbar; in der Betriebsruhe gibt es keinen Zwischenstand. Kern jedes Berichts sind die Kennzahlen Soll/Ist mit Bewertung.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CircleCheck, Copy, FileText, History, OctagonAlert, Radio, TriangleAlert } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, CircleCheck, Copy, FileDown, FileText, History, OctagonAlert, Radio, TriangleAlert } from 'lucide-react';
 import { KPI_TARGETS, shiftReport, type ReportKpi, type ShiftReport } from '../ai/analytics';
 import { LineChart } from '../components/charts';
 import { EvidenceList } from '../components/analytics/shared';
+import { Logo } from '../components/layout/Logo';
 import { Empty, Legend, PageHeader, Panel, cx } from '../components/ui';
+import { SITE } from '../data/layout';
 import type { Status } from '../domain/types';
 import { C, STATUS_COLOR } from '../lib/colors';
 import { fmtDate, fmtInt, fmtPct, fmtSigned, fmtTime } from '../lib/format';
-import { nextShiftEnd, shiftAt, shiftEnd } from '../sim/demand';
+import { dayKeyOf, nextShiftEnd, shiftAt, shiftEnd } from '../sim/demand';
 import { useNexus } from '../store/useNexus';
 
 const VERDICT_LABEL: Record<Status, string> = { ok: 'Alle Ziele erreicht', warn: 'Ziele knapp verfehlt', critical: 'Ziele deutlich verfehlt', maintenance: 'Alle Ziele erreicht' };
@@ -102,6 +105,101 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+/* ---------- PDF / Druck ---------- */
+
+const PRINT_MARK: Record<Status, string> = { ok: '●', warn: '▲', critical: '■', maintenance: '●' };
+
+/**
+ * Druckfassung des Berichts: ein helles A4-Dokument, das nur beim Drucken sichtbar ist
+ * (siehe `.print-doc` in index.css). Der Leitstand selbst wird dabei ausgeblendet.
+ */
+function ReportPrint({ rep, live }: { rep: ShiftReport; live: boolean }) {
+  const kpiSection = 'Kennzahlen Soll/Ist';
+  const sections = rep.sections.filter((s) => s.heading !== kpiSection);
+  const tables = sections.filter((s) => s.rows.length > 0);
+  const lists = sections.filter((s) => s.bullets && !s.rows.length);
+  return createPortal(
+    <article className="print-doc">
+      <header className="pd-head">
+        <Logo size={34} glow={false} />
+        <div>
+          <div className="pd-brand">NEXUS</div>
+          <div className="pd-sub">Intralogistics Control Center · {SITE.name}</div>
+        </div>
+        <div className="pd-kind">{live ? 'Zwischenstand, laufende Schicht' : 'Abgeschlossen · automatisch erstellt'}</div>
+      </header>
+      <h1>{rep.title}</h1>
+      <p className="pd-meta">{rep.subtitle} · erstellt {fmtDate(rep.generatedAt)} {fmtTime(rep.generatedAt)} Uhr</p>
+      <p className="pd-demo">{rep.demoNote}</p>
+
+      <div className={`pd-verdict pd-${rep.overall}`}>
+        <strong>{PRINT_MARK[rep.overall]} {VERDICT_LABEL[rep.overall]}</strong>
+        <span>{rep.verdict}</span>
+      </div>
+
+      <h2>Kennzahlen Soll/Ist</h2>
+      <table className="pd-table">
+        <thead>
+          <tr><th>Kennzahl</th><th className="pd-num">Ist</th><th className="pd-num">Ziel</th><th>Bewertung</th><th>Hinweis</th></tr>
+        </thead>
+        <tbody>
+          {rep.kpis.map((k) => (
+            <tr key={k.key}>
+              <td>{k.label}</td>
+              <td className="pd-num pd-strong">{k.display}</td>
+              <td className="pd-num">{k.targetDisplay}</td>
+              <td className={`pd-${k.status}`}>{PRINT_MARK[k.status]} {KPI_STATUS[k.status]}</td>
+              <td className="pd-note">{k.note ?? ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="pd-cols">
+        {tables.map((s) => (
+          <section key={s.heading}>
+            <h2>{s.heading}</h2>
+            <dl>
+              {s.rows.map((r, i) => <div key={`${r.label}-${i}`}><dt>{r.label}</dt><dd>{r.value}</dd></div>)}
+            </dl>
+          </section>
+        ))}
+      </div>
+
+      {lists.map((s) => (
+        <section key={s.heading}>
+          <h2>{s.heading}</h2>
+          <ul>{s.bullets!.map((b, i) => <li key={i}>{b}</li>)}</ul>
+        </section>
+      ))}
+
+      <footer className="pd-foot">
+        NEXUS Intralogistics Control Center · {rep.title}, {rep.subtitle} · {rep.demoNote}
+      </footer>
+    </article>,
+    document.body,
+  );
+}
+
+function PdfButton({ rep }: { rep: ShiftReport }) {
+  const print = () => {
+    // Der Dokumenttitel wird im Druckdialog als Dateiname vorgeschlagen.
+    const title = document.title;
+    document.title = `NEXUS Schichtbericht ${rep.shiftName} ${dayKeyOf(rep.from)}`;
+    const restore = () => {
+      document.title = title;
+      window.removeEventListener('afterprint', restore);
+    };
+    window.addEventListener('afterprint', restore);
+    window.print();
+  };
+  return (
+    <button type="button" className="btn" onClick={print} title="Öffnet den Druckdialog. Dort als Ziel „Als PDF speichern“ wählen.">
+      <FileDown className="size-3.5" aria-hidden /> Als PDF speichern
+    </button>
+  );
+}
+
 /* ---------- Bericht ---------- */
 
 function ReportView({ rep, live }: { rep: ShiftReport; live: boolean }) {
@@ -113,7 +211,8 @@ function ReportView({ rep, live }: { rep: ShiftReport; live: boolean }) {
   const labels = rep.series.map((p) => fmtTime(p.t));
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div data-tour="report" className="flex min-w-0 flex-col gap-3">
+      <ReportPrint rep={rep} live={live} />
       {/* Kopf */}
       <Panel bodyClassName="!pt-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
@@ -129,7 +228,10 @@ function ReportView({ rep, live }: { rep: ShiftReport; live: boolean }) {
               {rep.subtitle} · erstellt {fmtDate(rep.generatedAt)} {fmtTime(rep.generatedAt)} Uhr{live ? ' · aktualisiert sich laufend' : ''} · {rep.demoNote}
             </p>
           </div>
-          <CopyButton text={rep.text} />
+          <div className="flex items-start gap-2">
+            <PdfButton rep={rep} />
+            <CopyButton text={rep.text} />
+          </div>
         </div>
         <div className="flex items-start gap-3 rounded-lg border px-3 py-2.5" style={{ borderColor: `${STATUS_COLOR[rep.overall]}66`, background: `${STATUS_COLOR[rep.overall]}12` }}>
           <StatusIcon status={rep.overall} className="mt-0.5 size-5" />

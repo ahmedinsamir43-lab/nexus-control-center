@@ -61,12 +61,15 @@ interface NexusStore {
   reportNotice: { id: string; title: string; at: number } | null;
   /** Gewählter Bericht auf der Berichtsseite: ID eines archivierten Berichts oder 'live'. */
   selectedReport: string;
+  /** Aktueller Schritt des Rundgangs (0-basiert) oder null, wenn er nicht läuft. */
+  tour: number | null;
 
   tick: (realSeconds: number) => void;
   setRunning: (v: boolean) => void;
   /** Archiv beim Start mit den beiden vorangegangenen Schichten füllen (einmalig). */
   initReports: () => void;
   selectReport: (id: string) => void;
+  setTour: (step: number | null) => void;
   dismissReportNotice: () => void;
   setSpeed: (v: Speed) => void;
   setView: (v: View) => void;
@@ -110,6 +113,7 @@ export const useNexus = create<NexusStore>((set, get) => ({
   reports: [],
   reportNotice: null,
   selectedReport: 'live',
+  tour: null,
 
   tick: (realSeconds) => {
     const { running, speed, sim } = get();
@@ -135,6 +139,7 @@ export const useNexus = create<NexusStore>((set, get) => ({
     set((st) => ({ reports: [...st.reports, ...past.filter((p) => !st.reports.some((r) => r.id === p.id))].slice(0, REPORT_ARCHIVE_MAX) }));
   },
   selectReport: (selectedReport) => set({ selectedReport }),
+  setTour: (tour) => set({ tour }),
   dismissReportNotice: () => set({ reportNotice: null }),
   setRunning: (running) => set({ running }),
   setSpeed: (speed) => set({ speed }),

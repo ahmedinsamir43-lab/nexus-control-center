@@ -9,21 +9,9 @@ import {
 import { AssistantPanel } from '../components/analytics/AssistantPanel';
 import { ShiftReportPanel } from '../components/analytics/ShiftReportPanel';
 import { AnomaliesPanel, ForecastPanel, PlanActualPanel, RecommendationsPanel, TrendsPanel } from '../components/analytics/panels';
+import { analysisKey } from '../components/analytics/shared';
 import { PageHeader } from '../components/ui';
-import { ZONE_IDS } from '../data/layout';
-import type { SimState } from '../domain/types';
-import { isActive } from '../sim/incidents';
 import { useNexus } from '../store/useNexus';
-
-/**
- * Schlüssel für die gedrosselte Analyse: alle 15 Simulationssekunden, sofort bei geänderten
- * Störungen (inklusive Status) oder geändertem Personalstand.
- */
-const analysisKey = (sim: SimState): string => [
-  Math.floor(sim.now / 15_000),
-  sim.incidents.filter(isActive).map((i) => `${i.id}:${i.status}`).join(','),
-  ZONE_IDS.map((id) => sim.zones[id].staffActual).join('.'),
-].join('|');
 
 /** Breites Raster ab 1760 px Fensterbreite, darunter zweispaltig mit festen Panelhöhen und Scrollen. */
 const WIDE = 'min-[1760px]:h-auto';

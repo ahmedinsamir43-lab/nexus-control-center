@@ -162,7 +162,7 @@ export default function IncidentsPage() {
             </Kpi>
           </Panel>
 
-          <div className="grid gap-3 xl:min-h-0 xl:flex-1 xl:grid-cols-[320px_minmax(0,1fr)_minmax(0,1fr)] 2xl:grid-cols-[424px_minmax(0,1.2fr)_minmax(0,1fr)]">
+          <div data-tour="incidents" className="grid gap-3 xl:min-h-0 xl:flex-1 xl:grid-cols-[320px_minmax(0,1fr)_minmax(0,1fr)] 2xl:grid-cols-[424px_minmax(0,1.2fr)_minmax(0,1fr)]">
             {/* Störungsliste */}
             <Panel
               title="Störungsliste"

@@ -9,11 +9,11 @@ import { ASSET_BY_ID, EQUIPMENT_BY_ID, SYSTEM_LABEL, ZONES, ZONE_BY_ID, ZONE_IDS
 import {
   activeIncidents, criticalOrderEstimate, equipmentRows, staffTotals, tourViews, type TourView,
 } from '../domain/selectors';
-import type { Incident, OrderRow, SimState, Snapshot, Status, ZoneId, ZoneState } from '../domain/types';
+import type { Incident, Kpis, OrderRow, SimState, Snapshot, Status, ZoneId, ZoneState } from '../domain/types';
 import {
   fmt1, fmtDate, fmtDuration, fmtInt, fmtPct, fmtShare, fmtSigned, fmtTime,
 } from '../lib/format';
-import { SHIFTS, dayKeyOf, formatDayMinute, hourOf, planRate, shiftAt, shiftStart } from '../sim/demand';
+import { SHIFTS, dayKeyOf, formatDayMinute, hourOf, planRate, shiftAt, shiftEnd, shiftStart } from '../sim/demand';
 import { forecast, hash01, typicalDayProfile } from '../sim/engine';
 import { PRIORITY_LABEL, PRIORITY_RANK, STATUS_LABEL as INCIDENT_STATUS_LABEL, isActive } from '../sim/incidents';
 
@@ -1493,6 +1493,148 @@ export function monthShiftUtil(monthStart: number, nowMs: number, reports: Shift
     late: avg(1),
     earlyCount: counts[0],
     lateCount: counts[1],
+  };
+}
+
+/* ---------------------------------------------------------------- */
+/* Besetzungsvorschlag je Schicht                                    */
+/* ---------------------------------------------------------------- */
+
+/** Zielauslastung im Schichtmittel; innerhalb von ±5 Punkten bleibt die Besetzung unverändert. */
+export const STAFF_TARGET = 0.8;
+const STAFF_BAND = 0.05;
+/** Mindestbesetzung als Anteil des Plans; mehr als 112 % bringen im Modell keine zusätzliche Kapazität. */
+const STAFF_MIN_RATIO = 0.6;
+const STAFF_MAX_RATIO = 1.12;
+/** Unterhalb dieser Personalabhängigkeit gilt ein Bereich als automatisiert: mehr oder weniger Personal ändert kaum etwas. */
+const STAFF_MIN_SENSITIVITY = 0.4;
+
+export interface ShiftStaffing {
+  /** Monatsmittel der Auslastung mit Planbesetzung (0..1). */
+  util: number;
+  /** Vorgeschlagene Besetzung. */
+  staff: number;
+  /** Vorschlag minus Plan. */
+  delta: number;
+  /** Erwartete Auslastung mit der vorgeschlagenen Besetzung (0..1). */
+  utilAfter: number;
+}
+
+export interface StaffProposalRow {
+  zone: ZoneId;
+  name: string;
+  plan: number;
+  /** false: automatisierter Bereich, Besetzung bleibt wie geplant. */
+  adjustable: boolean;
+  early: ShiftStaffing;
+  late: ShiftStaffing;
+}
+
+export interface StaffProposal {
+  target: number;
+  rows: StaffProposalRow[];
+  /** Summen über alle Bereiche. `util` und `utilAfter` sind Mittelwerte der Bereiche. */
+  early: ShiftStaffing & { plan: number };
+  late: ShiftStaffing & { plan: number };
+}
+
+function staffingFor(util: number, plan: number, sensitivity: number): ShiftStaffing {
+  const same: ShiftStaffing = { util, staff: plan, delta: 0, utilAfter: util };
+  if (sensitivity < STAFF_MIN_SENSITIVITY || util <= 0 || Math.abs(util - STAFF_TARGET) <= STAFF_BAND) return same;
+  // Auslastung = Last ÷ Kapazität; die Kapazität hängt über den Personalfaktor an der Besetzung.
+  const ratio = (util / STAFF_TARGET - (1 - sensitivity)) / sensitivity;
+  const min = Math.ceil(plan * STAFF_MIN_RATIO);
+  const max = Math.floor(plan * STAFF_MAX_RATIO);
+  const staff = Math.min(max, Math.max(min, Math.ceil(plan * ratio - 1e-9)));
+  if (staff === plan) return same;
+  return { util, staff, delta: staff - plan, utilAfter: util / staffFactor(sensitivity, staff, plan) };
+}
+
+/**
+ * Rechenvorschlag für die Besetzung je Bereich und Schicht: so viele Mitarbeitende, dass das
+ * Schichtmittel der Auslastung bei rund 80 % liegt. Grundlage ist das Monatsmittel mit Planbesetzung.
+ */
+export function shiftStaffProposal(m: MonthUtil): StaffProposal {
+  const rows: StaffProposalRow[] = ZONES.map((def) => ({
+    zone: def.id,
+    name: def.name,
+    plan: def.staffPlan,
+    adjustable: def.staffSensitivity >= STAFF_MIN_SENSITIVITY,
+    early: staffingFor(m.early[def.id], def.staffPlan, def.staffSensitivity),
+    late: staffingFor(m.late[def.id], def.staffPlan, def.staffSensitivity),
+  }));
+  const total = (key: 'early' | 'late') => ({
+    plan: rows.reduce((a, r) => a + r.plan, 0),
+    staff: rows.reduce((a, r) => a + r[key].staff, 0),
+    delta: rows.reduce((a, r) => a + r[key].delta, 0),
+    util: mean(rows.map((r) => r[key].util)),
+    utilAfter: mean(rows.map((r) => r[key].utilAfter)),
+  });
+  return { target: STAFF_TARGET, rows, early: total('early'), late: total('late') };
+}
+
+/* ---------------------------------------------------------------- */
+/* Lagebild                                                          */
+/* ---------------------------------------------------------------- */
+
+const worstOf = (list: Status[]): Status => list.reduce<Status>((a, b) => (RANK[b] > RANK[a] ? b : a), 'ok');
+
+/** Bewertung der vier Live-Kennzahlen der Übersicht (Annahmen für die Demo). */
+export function liveKpiStatus(k: Kpis): { throughput: Status; sla: Status; availability: Status; open: Status } {
+  const ratio = k.planThroughput > 0 ? k.throughput / k.planThroughput : 1;
+  return {
+    throughput: ratio >= 0.97 ? 'ok' : ratio >= 0.9 ? 'warn' : 'critical',
+    sla: k.sla >= 97 ? 'ok' : k.sla >= 95 ? 'warn' : 'critical',
+    availability: k.availability >= 98 ? 'ok' : k.availability >= 96 ? 'warn' : 'critical',
+    open: k.openOrders < 14500 ? 'ok' : k.openOrders < 17000 ? 'warn' : 'critical',
+  };
+}
+
+export interface Situation {
+  /** 'maintenance' steht für die Betriebsruhe. */
+  status: Status;
+  resting: boolean;
+  /** Ein Satz: Wie läuft es? */
+  headline: string;
+  /** Ein bis zwei Sätze: woran es liegt. */
+  detail: string;
+  /** Die wichtigste Maßnahme, falls es eine gibt. */
+  top: Recommendation | null;
+  /** Anzahl weiterer Empfehlungen. */
+  more: number;
+}
+
+/** Lagebild für die Übersicht: Gesamtstatus in einem Satz und die wichtigste Maßnahme. */
+export function situation(sim: SimState, recs: Recommendation[]): Situation {
+  if (shiftAt(sim.now).id === 0) {
+    const top = recs.find((r) => r.action?.kind === 'openIncident') ?? null;
+    return {
+      status: 'maintenance', resting: true,
+      headline: `Betriebsruhe bis ${fmtTime(shiftEnd(sim.now))} Uhr.`,
+      detail: `Über Nacht gehen weiter Online-Bestellungen ein. Die Frühschicht startet nach aktuellem Stand mit ${fmtInt(sim.kpis.openOrders)} offenen Aufträgen.`,
+      top, more: top ? recs.length - 1 : recs.length,
+    };
+  }
+  const k = sim.kpis;
+  const st = liveKpiStatus(k);
+  const unplanned = activeIncidents(sim).filter((i) => !i.planned);
+  const incidentStatus: Status = unplanned.some((i) => i.priority === 'critical') ? 'critical' : unplanned.some((i) => i.priority === 'high') ? 'warn' : 'ok';
+  const zoneStatus: Status = ZONE_IDS.some((z) => sim.zones[z].status === 'critical') ? 'critical' : 'ok';
+  const status = worstOf([st.throughput, st.sla, st.availability, st.open, incidentStatus, zoneStatus]);
+
+  const dev = k.planThroughput > 0 ? (k.throughput / k.planThroughput - 1) * 100 : 0;
+  const plan = Math.abs(dev) < 0.5 ? 'im Plan' : `${fmtInt(Math.abs(dev))} % ${dev > 0 ? 'über' : 'unter'} Plan`;
+  const b = currentBottleneck(sim);
+  const cause = b.incident ? `, Ursache ist ${b.incident.planned ? 'die Wartung' : 'die Störung'} an ${b.incident.assetName}` : b.cause === 'staff' ? ', dort fehlt Personal' : '';
+  const bottleneck = b.constrained
+    ? `Engpass ist ${b.name} mit ${fmtShare(b.utilization)} Auslastung${cause}.`
+    : 'Kein Bereich läuft an der Kapazitätsgrenze.';
+  return {
+    status, resting: false,
+    headline: status === 'ok' ? 'Der Betrieb läuft stabil.' : status === 'warn' ? 'Der Betrieb läuft mit Einschränkungen.' : 'Der Betrieb ist gestört.',
+    detail: `Durchsatz ${plan}, Termintreue ${fmtPct(k.sla)}. ${bottleneck}`,
+    top: recs[0] ?? null,
+    more: Math.max(0, recs.length - 1),
   };
 }
 

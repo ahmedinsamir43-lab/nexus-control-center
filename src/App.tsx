@@ -2,6 +2,7 @@ import { FileText } from 'lucide-react';
 import { Component, Suspense, lazy, useEffect, type ReactNode } from 'react';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
+import { Tour } from './components/layout/Tour';
 import { useNexus, type View } from './store/useNexus';
 
 /** Jede Seite ist ein eigener Chunk – die 3D-Szene wird erst geladen, wenn sie gebraucht wird. */
@@ -87,6 +88,7 @@ export function App() {
         </main>
       </div>
       <ReportNotice />
+      <Tour />
     </div>
   );
 }
