@@ -3,9 +3,13 @@
  *
  * Geprüft wird von Menschen an Prüfplätzen. Die Mitarbeitenden halten ihren Befund in fünf
  * Prüfpunkten fest; daraus leitet eine feste Regel die Einstufung (A-Ware, B-Ware, Sperrlager),
- * das Ziel der Ware und die Freigabe der Erstattung ab. Dieses Modul liefert die Prüfplätze mit
- * Besetzung und Leistung, die geprüften Retouren und die Auswertung der Befunde – als reine
- * Funktionen auf dem Simulationszustand. Artikel und Namen sind frei erfunden.
+ * das Ziel der Ware und die Freigabe der Erstattung ab. Dieses Modul liefert die Besetzung der
+ * Prüfplätze, die Retouren in Prüfung und die Auswertung der Befunde – als reine Funktionen auf
+ * dem Simulationszustand. Die Artikel sind frei erfunden.
+ *
+ * Bewusst ohne Personenbezug: Es gibt keine Namen und keine Leistung je Prüfplatz, nur Werte
+ * über alle Plätze. Eine Leistungskontrolle einzelner Beschäftigter ist mitbestimmungspflichtig
+ * und gehört nicht in einen Leitstand.
  */
 import { ZONE_BY_ID } from '../data/layout';
 import { hash01 } from '../sim/engine';
@@ -222,9 +226,9 @@ export interface QcItem {
   reorder: boolean;
 }
 
-/** Deterministische Demo-Retoure: Prüfplatz `station`, laufende Nummer `index` am Tag `dayKey`. */
-export function qcItem(dayKey: string, station: number, index: number): QcItem {
-  const key = `${dayKey}-qc${station}-${index}`;
+/** Deterministische Demo-Retoure: laufende Nummer `index` im Prüfstrom `slot` am Tag `dayKey`. */
+export function qcItem(dayKey: string, slot: number, index: number): QcItem {
+  const key = `${dayKey}-qc${slot}-${index}`;
   const u = (tag: string) => hash01(`${key}-${tag}`);
   let acc = 0;
   const ua = u('a');
@@ -263,113 +267,86 @@ export function qcItem(dayKey: string, station: number, index: number): QcItem {
 export const QC_STATION_COUNT = 10;
 /** Mitarbeitende im Retourenbereich außerhalb der Prüfplätze (Annahme und Sperrlager). */
 export const QC_OTHER_STAFF = 2;
-/** Fiktive Namen je Schicht (Demo). */
-const NAMES: Record<number, string[]> = {
-  1: ['Aylin K.', 'Jonas M.', 'Fatima S.', 'Marek W.', 'Lena B.', 'Deniz A.', 'Sophie R.', 'Tobias H.', 'Nora V.', 'Ilyas G.'],
-  2: ['Elif D.', 'Nico F.', 'Hanna L.', 'Pavel N.', 'Mira T.', 'Luca C.', 'Greta P.', 'Emre Y.', 'Jule E.', 'Dario Z.'],
-};
 
-export interface QcStation {
-  /** Nummer des Prüfplatzes, 1-basiert. */
-  no: number;
-  staffed: boolean;
-  /** Name der Prüferin oder des Prüfers (fiktiv), null bei unbesetztem Platz. */
-  name: string | null;
-  /** Aktuelle Prüfleistung in Retouren pro Stunde. */
-  rate: number;
-  /** In der laufenden Schicht an diesem Platz geprüfte Retouren. */
-  shiftCount: number;
-  /** Laufende Nummer der Retoure, die gerade geprüft wird. */
+/** Besetzte Prüfplätze. Die Besetzung folgt dem Personal im Retourenbereich; in der Betriebsruhe ist keiner besetzt. */
+export function qcStaffed(sim: SimState): number {
+  if (shiftAt(sim.now).id === 0) return 0;
+  return Math.max(0, Math.min(QC_STATION_COUNT, sim.zones.returns.staffActual - QC_OTHER_STAFF));
+}
+
+/** Eine Retoure, die gerade geprüft wird – ohne Bezug zu einem bestimmten Prüfplatz oder einer Person. */
+export interface QcInspection {
+  /** Interner Schlüssel des Prüfstroms; keine Platznummer. */
+  slot: number;
+  /** Laufende Nummer der Retoure in diesem Prüfstrom. */
   index: number;
   /** Fortschritt der laufenden Prüfung, 0..1. */
   progress: number;
-  /** Retoure, die gerade geprüft wird. */
-  item: QcItem | null;
-}
-
-/** Individuelles Arbeitstempo je Platz und Schicht (±12 % um den Durchschnitt). */
-const paceOf = (shiftId: number, no: number): number => 0.88 + hash01(`qc-pace-${shiftId}-${no}`) * 0.24;
-
-/** In der laufenden Schicht geprüfte Retouren (aus dem Minutenverlauf des Retourenbereichs). */
-function processedThisShift(sim: SimState): number {
-  const from = shiftStart(sim.now);
-  return sim.history.reduce((a, h) => (h.t >= from ? a + h.zones.returns.tp / 60 : a), 0);
+  item: QcItem;
 }
 
 /**
- * Prüfplätze mit Besetzung, Leistung und der Retoure, die gerade geprüft wird.
- * Die Besetzung folgt dem Personal im Retourenbereich: Wer dort fehlt, fehlt an einem Prüfplatz.
+ * Retouren, die gerade geprüft werden: eine je besetztem Prüfplatz. Alle Prüfungen laufen im
+ * selben Durchschnittstakt, nur zeitlich versetzt. Die Reihenfolge ist je Tag gemischt, damit
+ * sich aus der Position kein Prüfplatz ablesen lässt.
  */
-export function qcStations(sim: SimState): QcStation[] {
-  const shift = shiftAt(sim.now);
-  const z = sim.zones.returns;
-  const staffed = shift.id === 0 ? 0 : Math.max(0, Math.min(QC_STATION_COUNT, z.staffActual - QC_OTHER_STAFF));
-  const paces = Array.from({ length: QC_STATION_COUNT }, (_, i) => paceOf(shift.id, i + 1));
-  const paceAll = paces.reduce((a, b) => a + b, 0);
-  const paceStaffed = paces.slice(0, staffed).reduce((a, b) => a + b, 0) || 1;
-  const shiftTotal = processedThisShift(sim);
-  return paces.map((pace, i) => {
-    const no = i + 1;
-    if (i >= staffed) return { no, staffed: false, name: null, rate: 0, shiftCount: 0, index: 0, progress: 0, item: null };
-    // Zählerstände hängen am festen Anteil des Platzes, damit sie nicht springen, wenn sich die Besetzung ändert.
-    const share = pace / paceAll;
-    const done = sim.returns.processedToday * share;
+export function qcInspections(sim: SimState): QcInspection[] {
+  const staffed = qcStaffed(sim);
+  const perSlot = sim.returns.processedToday / QC_STATION_COUNT;
+  return Array.from({ length: staffed }, (_, i) => {
+    const slot = i + 1;
+    const done = perSlot + hash01(`qc-phase-${slot}`);
     const index = Math.floor(done);
-    return {
-      no, staffed: true, name: NAMES[shift.id]?.[i] ?? null,
-      rate: z.throughput * (pace / paceStaffed),
-      shiftCount: shiftTotal * share,
-      index,
-      progress: done - index,
-      item: qcItem(sim.dayKey, no, index),
-    };
-  });
+    return { slot, index, progress: done - index, item: qcItem(sim.dayKey, slot, index) };
+  }).sort((a, b) => hash01(`${sim.dayKey}-order-${a.slot}`) - hash01(`${sim.dayKey}-order-${b.slot}`));
+}
+
+/** Durchschnittliche Prüfleistung je besetztem Prüfplatz in Retouren pro Stunde. */
+export function qcAverageRate(sim: SimState): number {
+  const staffed = qcStaffed(sim);
+  return staffed > 0 ? sim.zones.returns.throughput / staffed : 0;
 }
 
 /* ---------- Prüfprotokoll ---------- */
 
+/** Abgeschlossene Prüfung. Enthält weder Prüfplatz noch Person. */
 export interface QcRecord {
   id: string;
   /** Zeitpunkt des Prüfabschlusses. */
   t: number;
-  station: number;
-  name: string | null;
   article: string;
   sku: string;
   grade: QcGrade;
   findings: QcFinding[];
   target: string;
-  /** true: im Prüfdialog des Leitstands von Hand abgeschlossen. */
+  /** true: Nachprüfung durch die Schichtleitung im Leitstand. */
   manual?: boolean;
 }
 
-export function recordOf(item: QcItem, checks: QcChecks, station: QcStation, t: number, manual = false): QcRecord {
+export function recordOf(item: QcItem, checks: QcChecks, t: number, manual = false): QcRecord {
   const d = evaluateChecks(checks, item.article, item.reorder);
-  return { id: item.id, t, station: station.no, name: station.name, article: item.article.name, sku: item.article.sku, grade: d.grade, findings: d.findings, target: d.targetShort, manual };
+  return { id: item.id, t, article: item.article.name, sku: item.article.sku, grade: d.grade, findings: d.findings, target: d.targetShort, manual };
 }
 
-/** Die zuletzt abgeschlossenen Prüfungen eines Platzes, neueste zuerst. */
-export function stationLog(sim: SimState, s: QcStation, n: number): QcRecord[] {
-  if (!s.staffed || s.rate <= 0) return [];
-  const perItemMs = 3_600_000 / s.rate;
-  const from = shiftStart(sim.now);
-  const out: QcRecord[] = [];
-  for (let k = 1; k <= n && s.index - k >= 0; k++) {
-    const t = sim.now - (s.progress + k - 1) * perItemMs;
-    if (t < from) break;
-    const item = qcItem(sim.dayKey, s.no, s.index - k);
-    out.push(recordOf(item, item.checks, s, t));
-  }
-  return out;
-}
-
-/** Prüfprotokoll über alle Plätze, neueste zuerst; von Hand abgeschlossene Prüfungen sind enthalten. */
-export function qcProtocol(sim: SimState, stations: QcStation[], manual: QcRecord[], n: number): QcRecord[] {
+/** Prüfprotokoll über alle Plätze, neueste zuerst; Nachprüfungen des Leitstands sind enthalten. */
+export function qcProtocol(sim: SimState, inspections: QcInspection[], manual: QcRecord[], n: number): QcRecord[] {
   const own = manual.filter((m) => m.t <= sim.now);
   const ids = new Set(own.map((m) => m.id));
-  return [...own, ...stations.flatMap((s) => stationLog(sim, s, 3)).filter((x) => !ids.has(x.id))]
-    .sort((a, b) => b.t - a.t)
-    .slice(0, n);
+  const rate = qcAverageRate(sim);
+  const from = shiftStart(sim.now);
+  const out: QcRecord[] = [...own];
+  if (rate > 0) {
+    const perItemMs = 3_600_000 / rate;
+    for (const x of inspections) {
+      for (let k = 1; k <= 3 && x.index - k >= 0; k++) {
+        const t = sim.now - (x.progress + k - 1) * perItemMs;
+        if (t < from) break;
+        const item = qcItem(sim.dayKey, x.slot, x.index - k);
+        if (!ids.has(item.id)) out.push(recordOf(item, item.checks, t));
+      }
+    }
+  }
+  return out.sort((a, b) => b.t - a.t).slice(0, n);
 }
 
 /* ---------- Auswertung ---------- */

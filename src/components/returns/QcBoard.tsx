@@ -1,22 +1,23 @@
 /**
- * Qualitätsprüfung der Retouren: Prüfplätze mit ihren Mitarbeitenden, der Prüfbogen des
- * gewählten Platzes, das Prüfprotokoll und die Auswertung der Befunde (DEMO-Daten).
+ * Qualitätsprüfung der Retouren: Gesamtansicht der Prüfplätze, der Prüfbogen einer Retoure,
+ * das Prüfprotokoll und die Auswertung der Befunde (DEMO-Daten).
  * Geprüft wird von Menschen; die Prüfregel leitet aus ihrem Befund nur das Ergebnis ab.
+ * Die Ansicht zeigt keine Namen und keine Leistung einzelner Plätze, nur Werte über alle Plätze.
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, ClipboardCheck, ListChecks, PackageSearch, ScrollText, Users } from 'lucide-react';
+import { ArrowRight, Check, ClipboardCheck, ListChecks, PackageSearch, ScrollText, ShieldCheck, Users } from 'lucide-react';
 import { RankBars } from '../charts';
 import { Badge, Empty, Panel, Segmented, Stat, cx } from '../ui';
 import {
   GRADE_LABEL, QC_OTHER_STAFF, QC_STATION_COUNT, averageDefectRate, conspicuousArticles, evaluateChecks, findingStats,
-  FINDING_LABEL, qcProtocol, qcStations, recordOf, type QcChecks, type QcGrade, type QcItem, type QcStation,
+  FINDING_LABEL, qcAverageRate, qcInspections, qcProtocol, qcStaffed, recordOf, type QcChecks, type QcGrade, type QcInspection, type QcItem,
 } from '../../domain/returnsQc';
 import { ZONE_BY_ID } from '../../data/layout';
 import { C, CHANNEL_COLOR } from '../../lib/colors';
 import { fmtInt, fmtPct, fmtShare, fmtTime } from '../../lib/format';
 import { shiftAt } from '../../sim/demand';
 import { useNexus } from '../../store/useNexus';
-import { Cell, rowLink, useTwinLinks } from '../../pages/shared-ops';
+import { Cell, useTwinLinks } from '../../pages/shared-ops';
 
 /** Farben der Einstufung – dieselben wie im Überblick der Retourenseite. */
 const GRADE_COLOR: Record<QcGrade, string> = { A: CHANNEL_COLOR.returns, B: C.cyan, S: C.dim };
@@ -30,7 +31,7 @@ function GradeTag({ grade, strong }: { grade: QcGrade; strong?: boolean }) {
   );
 }
 
-/** Eine angehaltene oder abgeschlossene Nachprüfung des Leitstands an einem Prüfplatz. */
+/** Eine angehaltene oder abgeschlossene Nachprüfung des Leitstands. */
 interface Recheck {
   item: QcItem;
   checks: QcChecks;
@@ -59,24 +60,26 @@ export function QcBoard() {
   const [selected, setSelected] = useState(1);
   const [rechecks, setRechecks] = useState<Record<number, Recheck>>({});
 
-  const stations = useMemo(() => qcStations(sim), [sim]);
-  const protocol = useMemo(() => qcProtocol(sim, stations, manual, 10), [sim, stations, manual]);
+  const inspections = useMemo(() => qcInspections(sim), [sim]);
+  const protocol = useMemo(() => qcProtocol(sim, inspections, manual, 10), [sim, inspections, manual]);
   const findings = useMemo(() => findingStats(sim), [sim]);
   const articles = useMemo(() => conspicuousArticles(sim), [sim]);
 
   const resting = shiftAt(sim.now).id === 0;
   const r = sim.returns;
-  const staffed = stations.filter((s) => s.staffed);
-  const avgRate = staffed.length ? sim.zones.returns.throughput / staffed.length : 0;
+  const staffed = qcStaffed(sim);
+  const avgRate = qcAverageRate(sim);
   const avgDefect = averageDefectRate(sim);
   const hasData = r.processedToday >= 1;
 
-  const station = stations[selected - 1];
-  const held = rechecks[selected];
-  // Eine abgeschlossene Nachprüfung gilt nur, solange dieselbe Retoure noch am Platz liegt.
-  const recheck = held && (!held.done || held.item.id === station.item?.id) ? held : null;
-  const item = recheck?.item ?? station.item;
-  const checks = recheck?.checks ?? station.item?.checks ?? null;
+  // Gewählte Retoure; fällt ihr Prüfplatz weg, gilt die erste Retoure in Prüfung.
+  const current = inspections.find((x) => x.slot === selected) ?? inspections[0] ?? null;
+  const slot = current?.slot ?? selected;
+  const held = rechecks[slot];
+  // Eine abgeschlossene Nachprüfung gilt nur, solange dieselbe Retoure noch in Prüfung ist.
+  const recheck = held && (!held.done || held.item.id === current?.item.id) ? held : null;
+  const item = recheck?.item ?? current?.item ?? null;
+  const checks = recheck?.checks ?? current?.item.checks ?? null;
   const decision = item && checks ? evaluateChecks(checks, item.article, item.reorder) : null;
   const editing = !!recheck && !recheck.done;
 
@@ -85,16 +88,16 @@ export function QcBoard() {
     const next = { ...checks, ...patch };
     setRechecks((all) => {
       const rest = { ...all };
-      if (sameChecks(next, item.checks)) delete rest[selected];
-      else rest[selected] = { item, checks: next, done: false };
+      if (sameChecks(next, item.checks)) delete rest[slot];
+      else rest[slot] = { item, checks: next, done: false };
       return rest;
     });
   };
-  const discard = () => setRechecks((all) => { const rest = { ...all }; delete rest[selected]; return rest; });
+  const discard = () => setRechecks((all) => { const rest = { ...all }; delete rest[slot]; return rest; });
   const complete = () => {
     if (!recheck) return;
-    completeQc(recordOf(recheck.item, recheck.checks, station, sim.now, true));
-    setRechecks((all) => ({ ...all, [selected]: { ...recheck, done: true } }));
+    completeQc(recordOf(recheck.item, recheck.checks, sim.now, true));
+    setRechecks((all) => ({ ...all, [slot]: { ...recheck, done: true } }));
   };
 
   const openTarget = () => {
@@ -106,40 +109,50 @@ export function QcBoard() {
 
   return (
     <div className="scroll-y grid flex-1 auto-rows-max grid-cols-12 gap-3">
-      {/* Prüfplätze */}
+      {/* Prüfplätze: Gesamtansicht */}
       <Cell className="col-span-12">
         <Panel
-          title="Prüfplätze" icon={<Users />} hint="Geprüft wird von Mitarbeitenden, Namen fiktiv"
+          title="Prüfplätze" icon={<Users />} hint="Gesamtansicht über alle Plätze"
           action={<button type="button" className="btn !h-[26px] !px-2 text-[12.5px]" onClick={() => goAsset('rt-qc')}>In der 3D-Ansicht zeigen</button>}
         >
           <div className="grid grid-cols-2 gap-x-4 gap-y-3 min-[1100px]:grid-cols-4">
             <Stat
-              label="Prüfplätze besetzt" value={`${staffed.length} von ${QC_STATION_COUNT}`}
-              sub={resting ? 'Betriebsruhe bis 06:00 Uhr' : staffed.length < QC_STATION_COUNT ? 'Personal fehlt im Retourenbereich' : `dazu ${QC_OTHER_STAFF} an Annahme und Sperrlager`}
+              label="Prüfplätze besetzt" value={`${staffed} von ${QC_STATION_COUNT}`}
+              sub={resting ? 'Betriebsruhe bis 06:00 Uhr' : staffed < QC_STATION_COUNT ? 'Personal fehlt im Retourenbereich' : `dazu ${QC_OTHER_STAFF} an Annahme und Sperrlager`}
             />
             <Stat label="Prüfleistung gesamt" value={fmtInt(sim.zones.returns.throughput)} unit="Retouren/h" sub={`Ø ${fmtInt(avgRate)} je besetztem Prüfplatz`} />
             <Stat label="Prüfzeit je Retoure Ø" value={avgRate > 0 ? fmtInt(3600 / avgRate) : '–'} unit={avgRate > 0 ? 's' : undefined} sub="Auspacken, prüfen, einstufen" />
             <Stat label="Beanstandet heute" value={fmtPct(100 - r.gradeA)} sub={`B-Ware ${fmtPct(r.gradeB)}, Sperrlager ${fmtPct(r.blocked)}`} />
           </div>
 
-          <ul className="mt-3 grid grid-cols-2 gap-2 min-[900px]:grid-cols-5">
-            {stations.map((s) => <StationCard key={s.no} station={s} active={s.no === selected} recheck={!!rechecks[s.no] && !rechecks[s.no].done} onSelect={() => setSelected(s.no)} />)}
-          </ul>
+          <div className="label mt-3.5 mb-1.5">Gerade in Prüfung</div>
+          {inspections.length === 0 ? (
+            <p className="text-[13.5px] text-mute">
+              {resting ? 'Betriebsruhe: Die Prüfplätze sind ab 06:00 Uhr wieder besetzt.' : 'Kein Prüfplatz ist besetzt. Im Retourenbereich fehlt Personal.'}
+            </p>
+          ) : (
+            <ul className="grid grid-cols-2 gap-2 min-[900px]:grid-cols-5">
+              {inspections.map((x) => (
+                <InspectionCard key={x.slot} inspection={x} active={x.slot === slot} recheck={!!rechecks[x.slot] && !rechecks[x.slot].done} onSelect={() => setSelected(x.slot)} />
+              ))}
+            </ul>
+          )}
+
+          <p className="mt-3 flex items-start gap-1.5 text-[12.5px] leading-snug text-mute">
+            <ShieldCheck className="mt-px size-4 shrink-0" aria-hidden />
+            Ohne Personenbezug: Die Ansicht zeigt keine Namen und keine Leistung einzelner Prüfplätze. Ausgewertet wird nur über alle Plätze.
+          </p>
         </Panel>
       </Cell>
 
-      {/* Prüfbogen des gewählten Platzes */}
+      {/* Prüfbogen der gewählten Retoure */}
       <Cell className="col-span-12 min-[1100px]:col-span-5">
-        <Panel
-          title="Prüfbogen" icon={<ClipboardCheck />}
-          hint={`Prüfplatz ${station.no}${station.name ? ` · ${station.name}` : ''}`}
-          bodyClassName="flex flex-col gap-3"
-        >
+        <Panel title="Prüfbogen" icon={<ClipboardCheck />} hint="so halten die Mitarbeitenden den Befund fest" bodyClassName="flex flex-col gap-3">
           {!item || !checks || !decision ? (
             <p className="text-[13.5px] leading-snug text-mute">
               {resting
                 ? 'Betriebsruhe: Die Prüfplätze sind ab 06:00 Uhr wieder besetzt.'
-                : `Prüfplatz ${station.no} ist unbesetzt. Sobald im Retourenbereich wieder genug Personal eingesetzt ist, wird hier geprüft.`}
+                : 'Zurzeit ist keine Retoure in Prüfung. Sobald im Retourenbereich wieder Personal eingesetzt ist, wird hier geprüft.'}
             </p>
           ) : (
             <>
@@ -215,7 +228,7 @@ export function QcBoard() {
 
       {/* Protokoll und Auswertung */}
       <div className="col-span-12 flex min-w-0 flex-col gap-3 min-[1100px]:col-span-7">
-        <Panel title="Prüfprotokoll" icon={<ScrollText />} hint="zuletzt abgeschlossene Prüfungen aller Plätze" bodyClassName="overflow-x-auto px-0 pb-1">
+        <Panel title="Prüfprotokoll" icon={<ScrollText />} hint="zuletzt abgeschlossene Prüfungen, ohne Platz und Person" bodyClassName="overflow-x-auto px-0 pb-1">
           {protocol.length === 0 ? (
             <Empty>{resting ? 'Betriebsruhe: In dieser Zeit wird nicht geprüft.' : 'In dieser Schicht ist noch keine Prüfung abgeschlossen.'}</Empty>
           ) : (
@@ -223,7 +236,6 @@ export function QcBoard() {
               <thead>
                 <tr>
                   <th className="pl-4">Zeit</th>
-                  <th>Prüfplatz</th>
                   <th>Artikel</th>
                   <th>Ergebnis</th>
                   <th>Befund</th>
@@ -232,14 +244,13 @@ export function QcBoard() {
               </thead>
               <tbody>
                 {protocol.map((p) => (
-                  <tr key={`${p.id}-${p.manual ? 'm' : 's'}`} {...rowLink(() => setSelected(p.station), `Prüfplatz ${p.station} auswählen`)}>
+                  <tr key={`${p.id}-${p.manual ? 'm' : 's'}`}>
                     <td className="tnum pl-4 text-mute">{fmtTime(p.t)}</td>
-                    <td>
-                      {p.station}{p.name && <span className="label ml-1.5 max-[1499px]:hidden">{p.name}</span>}
-                      {p.manual && <span className="ml-1.5"><Badge color={C.primary}>Nachprüfung</Badge></span>}
-                    </td>
                     <td className="font-medium">{p.article}</td>
-                    <td><GradeTag grade={p.grade} /></td>
+                    <td>
+                      <GradeTag grade={p.grade} />
+                      {p.manual && <span className="ml-2"><Badge color={C.primary}>Nachprüfung</Badge></span>}
+                    </td>
                     <td className="!whitespace-normal text-mute">{p.findings.length ? p.findings.map((f) => FINDING_LABEL[f]).join(', ') : '–'}</td>
                     <td className="pr-4">{p.target}</td>
                   </tr>
@@ -293,32 +304,24 @@ export function QcBoard() {
   );
 }
 
-function StationCard({ station: s, active, recheck, onSelect }: { station: QcStation; active: boolean; recheck: boolean; onSelect: () => void }) {
+function InspectionCard({ inspection: x, active, recheck, onSelect }: { inspection: QcInspection; active: boolean; recheck: boolean; onSelect: () => void }) {
   return (
     <li>
       <button
-        type="button" onClick={onSelect} aria-pressed={active}
-        title={s.staffed ? `Prüfbogen von Prüfplatz ${s.no} zeigen` : `Prüfplatz ${s.no} ist unbesetzt`}
+        type="button" onClick={onSelect} aria-pressed={active} title="Prüfbogen dieser Retoure zeigen"
         className={cx(
           'block h-full w-full rounded-lg border px-2.5 py-2 text-left transition-colors',
-          active ? 'border-primary bg-[rgb(35_137_255_/_0.12)]' : s.staffed ? 'border-line bg-raise/40 hover:border-line2' : 'border-dashed border-line hover:border-line2',
+          active ? 'border-primary bg-[rgb(35_137_255_/_0.12)]' : 'border-line bg-raise/40 hover:border-line2',
         )}
       >
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-[13.5px] font-semibold">Prüfplatz {s.no}</span>
-          {recheck ? <span className="label !text-primary">Nachprüfung</span> : <span className="label truncate">{s.name ?? 'unbesetzt'}</span>}
+        <div className="truncate text-[13.5px] font-semibold">{x.item.article.name}</div>
+        <div className="label tnum mt-0.5 flex items-baseline justify-between gap-2">
+          <span className="truncate">{x.item.id}</span>
+          {recheck && <span className="shrink-0 !text-primary">Nachprüfung</span>}
         </div>
-        {s.staffed && s.item ? (
-          <>
-            <div className="mt-1 truncate text-[13px]">{s.item.article.name}</div>
-            <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[rgb(126_160_214_/_0.14)]" role="progressbar" aria-label="Fortschritt der laufenden Prüfung" aria-valuenow={Math.round(s.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
-              <div className="h-full rounded-full" style={{ width: `${s.progress * 100}%`, background: CHANNEL_COLOR.returns }} />
-            </div>
-            <div className="label mt-1.5 tnum truncate">{fmtInt(s.rate)}/h · {fmtInt(s.shiftCount)} in dieser Schicht</div>
-          </>
-        ) : (
-          <div className="label mt-1 leading-snug">Hier wird gerade nicht geprüft.</div>
-        )}
+        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[rgb(126_160_214_/_0.14)]" role="progressbar" aria-label="Fortschritt der Prüfung" aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full rounded-full" style={{ width: `${x.progress * 100}%`, background: CHANNEL_COLOR.returns }} />
+        </div>
       </button>
     </li>
   );

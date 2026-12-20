@@ -79,7 +79,7 @@ export default function ReturnsPage() {
       <PageHeader title="Retouren" subtitle="Retoureneingang, Qualitätsprüfung und Wiedereinlagerung in den Bestand">
         <Segmented
           ariaLabel="Ansicht der Retourenseite" value={tab} onChange={setTab}
-          options={[{ value: 'overview', label: 'Überblick' }, { value: 'qc', label: 'Qualitätsprüfung', title: 'Prüfplätze, Prüfbogen, Protokoll und Befunde' }]}
+          options={[{ value: 'overview', label: 'Überblick' }, { value: 'qc', label: 'Qualitätsprüfung', title: 'Gesamtansicht der Prüfplätze, Prüfbogen, Protokoll und Befunde' }]}
         />
       </PageHeader>
 
@@ -209,7 +209,7 @@ export default function ReturnsPage() {
         <div className="col-span-12 flex min-h-0 flex-col gap-3 min-[1100px]:col-span-5">
           <Panel
             title="Qualitätsprüfung" icon={<ScanSearch />} hint="Ergebnis der geprüften Retouren"
-            action={<button type="button" className="btn !h-[26px] !px-2 text-[12.5px]" onClick={() => setTab('qc')}>Prüfplätze ansehen</button>}
+            action={<button type="button" className="btn !h-[26px] !px-2 text-[12.5px]" onClick={() => setTab('qc')}>Prüfung ansehen</button>}
             className="min-h-[250px] flex-1" bodyClassName="flex flex-col justify-between gap-3"
           >
             <div className="grid grid-cols-2 gap-3">

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { advance, createInitialState } from '../sim/engine';
 import {
-  QC_ARTICLES, QC_OK, QC_OTHER_STAFF, QC_STATION_COUNT, conspicuousArticles, evaluateChecks, findingStats, qcItem, qcProtocol, qcStations, recordOf,
+  QC_ARTICLES, QC_OK, QC_OTHER_STAFF, QC_STATION_COUNT, conspicuousArticles, evaluateChecks, findingStats, qcAverageRate, qcInspections, qcItem, qcProtocol,
+  qcStaffed, recordOf,
 } from './returnsQc';
 
 /** Dienstag, 10:00 Uhr: Frühschicht läuft. */
@@ -61,38 +62,46 @@ describe('Prüfplätze', () => {
 
   it('besetzt die Plätze nach dem Personal im Retourenbereich', () => {
     const sim = running();
-    const staffed = (s: typeof sim) => qcStations(s).filter((x) => x.staffed).length;
-    expect(staffed(sim)).toBe(Math.min(QC_STATION_COUNT, Math.max(0, sim.zones.returns.staffActual - QC_OTHER_STAFF)));
+    expect(qcStaffed(sim)).toBe(Math.min(QC_STATION_COUNT, Math.max(0, sim.zones.returns.staffActual - QC_OTHER_STAFF)));
     const short = { ...sim, zones: { ...sim.zones, returns: { ...sim.zones.returns, staffActual: 7 } } };
-    expect(staffed(short)).toBe(5);
-    expect(qcStations(short)[5].item).toBeNull();
+    expect(qcStaffed(short)).toBe(5);
+    expect(qcInspections(short)).toHaveLength(5);
   });
 
-  it('verteilt die Prüfleistung des Bereichs auf die besetzten Plätze', () => {
+  it('zeigt je besetztem Platz eine Retoure in Prüfung und rechnet nur mit dem Durchschnitt', () => {
     const sim = running();
-    const stations = qcStations(sim);
-    const sum = stations.reduce((a, s) => a + s.rate, 0);
-    expect(sum).toBeCloseTo(sim.zones.returns.throughput, 6);
-    expect(stations.every((s) => !s.staffed || (s.item !== null && s.name !== null))).toBe(true);
+    const list = qcInspections(sim);
+    expect(list).toHaveLength(qcStaffed(sim));
+    expect(new Set(list.map((x) => x.item.id)).size).toBe(list.length);
+    expect(qcAverageRate(sim) * qcStaffed(sim)).toBeCloseTo(sim.zones.returns.throughput, 6);
+  });
+
+  it('enthält keinen Personenbezug: keine Namen, keine Platznummer im Protokoll', () => {
+    const sim = running();
+    const list = qcInspections(sim);
+    const record = qcProtocol(sim, list, [], 10)[0];
+    expect(Object.keys(record).sort()).toEqual(['article', 'findings', 'grade', 'id', 'manual', 'sku', 't', 'target']);
+    expect(Object.keys(list[0]).sort()).toEqual(['index', 'item', 'progress', 'slot']);
   });
 
   it('lässt in der Betriebsruhe alle Plätze unbesetzt', () => {
     const night = createInitialState(new Date(2026, 2, 10, 23, 30, 0).getTime());
-    expect(qcStations(night).some((s) => s.staffed)).toBe(false);
+    expect(qcStaffed(night)).toBe(0);
+    expect(qcInspections(night)).toEqual([]);
   });
 });
 
 describe('Prüfprotokoll und Auswertung', () => {
   it('führt Nachprüfungen des Leitstands und zeigt dieselbe Retoure nicht doppelt', () => {
     const sim = running();
-    const stations = qcStations(sim);
-    const auto = qcProtocol(sim, stations, [], 10);
+    const list = qcInspections(sim);
+    const auto = qcProtocol(sim, list, [], 10);
     expect(auto.length).toBeGreaterThan(0);
     expect(auto.every((p, i) => i === 0 || auto[i - 1].t >= p.t)).toBe(true);
 
-    const s = stations[0];
-    const manual = recordOf(s.item!, { ...s.item!.checks, hygiene: false }, s, sim.now, true);
-    const both = qcProtocol(sim, stations, [manual], 10);
+    const x = list[0];
+    const manual = recordOf(x.item, { ...x.item.checks, hygiene: false }, sim.now, true);
+    const both = qcProtocol(sim, list, [manual], 10);
     expect(both[0]).toMatchObject({ id: manual.id, manual: true, grade: 'S' });
     expect(both.filter((p) => p.id === manual.id)).toHaveLength(1);
   });
