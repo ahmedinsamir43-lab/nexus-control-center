@@ -55,7 +55,7 @@ export const ZONES: ZoneDef[] = [
   {
     id: 'shipping', name: 'Versand', short: 'VS', rect: { x0: 36, x1: 60, z0: -6, z1: 32 }, height: 9,
     capacity: 5150, unit: 'Sendungen/h', unitFactor: 1.04, staffSensitivity: 0.5, staffPlan: 14,
-    description: 'Versandsorter, Endstellen, Filialbereitstellung und sechs Warenausgangstore.',
+    description: 'Versandsorter mit Ausschleusung auf Endstellen und Teleskopbänder, Filialbereitstellung und sechs Warenausgangstore.',
   },
   {
     id: 'returns', name: 'Retouren', short: 'RT', rect: { x0: -26, x1: 34, z0: 16, z1: 32 }, height: 8,
@@ -216,12 +216,13 @@ export const EQUIPMENT: EquipmentDef[] = [
   ]),
 
   /* Versand */
-  eq('sh-sorter', 'shipping', 'Versandsorter', 'sorter', 'conveyor', [46, 1.3, 4], [12, 1.6, 14], 0.4, [
-    ['Antrieb SO-1', 'drive', [40.4, 1.4, 4]], ['Einschleusung', 'switch', [40.4, 1.4, 3.5]],
-    ['Hauptscanner', 'scanner', [46, 1.9, -2.6]], ['Sortersteuerung', 'controller', [51.6, 1.8, 10]],
+  // Liniensorter: Zuführung im Norden, gerade Linie nach Süden, Ausschleusung über Schrägbänder nach Osten (Maße in scene/sorter.ts).
+  eq('sh-sorter', 'shipping', 'Versandsorter', 'sorter', 'conveyor', [47, 1.95, 3.6], [12, 3.9, 18.8], 0.4, [
+    ['Antrieb SO-1', 'drive', [43, 2.8, 12.3]], ['Einschleusung', 'switch', [41, 3.3, -5]],
+    ['Hauptscanner', 'scanner', [42, 4.9, -3.6]], ['Sortersteuerung', 'controller', [40.3, 1.8, 5]],
   ]),
-  eq('sh-chutes', 'shipping', 'Endstellen', 'station', 'conveyor', [55, 0.9, 4], [3, 1.8, 16], 0.15, [
-    ['Endstelle 1–4', 'buffer', [55, 1, -1]], ['Endstelle 5–8', 'buffer', [55, 1, 9]],
+  eq('sh-chutes', 'shipping', 'Endstellen', 'station', 'conveyor', [55.5, 0.9, 4], [4, 1.8, 16], 0.15, [
+    ['Teleskopbänder WA-1 bis WA-3', 'buffer', [55, 1.3, 4]], ['Rollbehälter-Endstellen', 'buffer', [55.4, 1.3, 7]],
   ]),
   eq('sh-stage', 'shipping', 'Bereitstellung Filiale', 'station', 'manual', [46, 0.9, 24], [16, 1.8, 10], 0.15, [
     ['Stellfläche Nord', 'buffer', [42, 0.9, 24]], ['Stellfläche Süd', 'buffer', [50, 0.9, 24]],

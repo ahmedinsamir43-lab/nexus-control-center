@@ -14,7 +14,7 @@ import { C, STATUS_COLOR } from '../lib/colors';
 import { utilColor } from '../components/ui';
 import { fmtInt } from '../lib/format';
 import { useNexus } from '../store/useNexus';
-import { Agvs, Crane, Forklifts, Garments, Robots, SorterCarriers } from './Animated';
+import { Agvs, Crane, Forklifts, Garments, Robots, SorterParcels } from './Animated';
 import { SC, buildEquipment } from './geometry';
 import { Boxes, Label3D, isClick, noRaycast, rectPoints, setCursor } from './primitives';
 
@@ -166,7 +166,7 @@ const EquipmentMesh = memo(function EquipmentMesh({ e, zoneActive, zoneTint }: {
       {e.kind === 'rail' && <Garments e={e} tint={tint} />}
       {e.kind === 'vehicle' && <Forklifts {...unitProps} />}
       {e.kind === 'agv' && <Agvs {...unitProps} />}
-      {e.kind === 'sorter' && <SorterCarriers e={e} tint={tint} />}
+      {e.kind === 'sorter' && <SorterParcels e={e} tint={tint} />}
 
       <mesh position={e.pos} {...handlers}>
         <boxGeometry args={box} />

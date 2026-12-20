@@ -6,6 +6,7 @@
 import { AS_PORTS } from '../data/layout';
 import { EDGE_LIST, NODE_BY_ID } from '../data/flows';
 import type { EquipmentDef, Vec3 } from '../domain/types';
+import { SORTER } from './sorter';
 
 export interface BoxItem {
   p: Vec3;
@@ -13,6 +14,9 @@ export interface BoxItem {
   c: string;
   /** Drehung um die Hochachse (rad). */
   ry?: number;
+  /** Neigung um die x- bzw. z-Achse (rad), für Schrägbänder. */
+  rx?: number;
+  rz?: number;
 }
 
 /** Farbpalette der Szene – kühl und zurückhaltend, Statusfarben bleiben den Overlays vorbehalten. */
@@ -77,6 +81,43 @@ export function conveyorLine(out: BoxItem[], a: [number, number], c: [number, nu
       const t = n === 1 ? 0.5 : i / (n - 1);
       out.push(b(a[0] + dx * t, y / 2 - 0.05, a[1] + dz * t, alongX ? 0.12 : w * 0.8, y - 0.1, alongX ? w * 0.8 : 0.12, SC.steelDark));
     }
+  }
+}
+
+/**
+ * Schrägband zwischen zwei Punkten (Bandoberfläche), entlang x oder entlang z.
+ * `rails` setzt Seitenwangen, `legs` Stützen bis zum Boden.
+ */
+export function inclineLine(out: BoxItem[], a: Vec3, c: Vec3, opts: { w?: number; rails?: boolean; legs?: number } = {}): void {
+  const w = opts.w ?? 1.1;
+  const alongX = Math.abs(c[0] - a[0]) >= Math.abs(c[2] - a[2]);
+  const run = alongX ? c[0] - a[0] : c[2] - a[2];
+  const rise = c[1] - a[1];
+  const len = Math.hypot(run, rise);
+  if (len < 0.05) return;
+  const ang = Math.atan(rise / run);
+  // Normale der Bandfläche (zeigt nach oben) in der Ebene aus Laufrichtung und Hochachse.
+  const nu = -Math.sin(ang);
+  const ny = Math.cos(ang);
+  const mid: Vec3 = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (a[2] + c[2]) / 2];
+  const at = (off: number, side = 0): Vec3 => (alongX
+    ? [mid[0] + nu * off, mid[1] + ny * off, mid[2] + side]
+    : [mid[0] + side, mid[1] + ny * off, mid[2] + nu * off]);
+  const rot = alongX ? { rz: ang } : { rx: -ang };
+  const size = (thick: number, width: number): Vec3 => (alongX ? [len, thick, width] : [width, thick, len]);
+  out.push({ p: at(-0.13), s: size(0.2, w), c: SC.steel, ...rot });
+  out.push({ p: at(-0.02), s: size(0.05, w * 0.8), c: SC.belt, ...rot });
+  if (opts.rails !== false) {
+    for (const side of [-1, 1]) out.push({ p: at(0.1, (side * w) / 2), s: size(0.34, 0.07), c: SC.steelLight, ...rot });
+  }
+  const legs = opts.legs ?? 2;
+  for (let i = 0; i < legs; i++) {
+    const t = (i + 1) / (legs + 1);
+    const x = a[0] + (c[0] - a[0]) * t;
+    const y = a[1] + (c[1] - a[1]) * t - 0.25;
+    const z = a[2] + (c[2] - a[2]) * t;
+    if (y < 0.3) continue;
+    out.push(b(x, y / 2, z, alongX ? 0.14 : w * 0.8, y, alongX ? w * 0.8 : 0.14, SC.steelDark));
   }
 }
 
@@ -193,24 +234,48 @@ export function buildEquipment(e: EquipmentDef): EquipmentGeometry {
       break;
     }
     case 'sorter': {
-      const x0 = cx - sx / 2;
-      const x1 = cx + sx / 2;
-      const z0 = cz - sz / 2;
-      const z1 = cz + sz / 2;
-      conveyorLine(boxes, [x0, z0], [x1, z0], { w: 1.2, y: 1.05 });
-      conveyorLine(boxes, [x0, z1], [x1, z1], { w: 1.2, y: 1.05 });
-      conveyorLine(boxes, [x0, z0], [x0, z1], { w: 1.2, y: 1.05 });
-      conveyorLine(boxes, [x1, z0], [x1, z1], { w: 1.2, y: 1.05 });
-      for (let i = 0; i < 8; i++) {
-        const z = z0 + 1.2 + (i * (sz - 2.4)) / 7;
-        boxes.push(b(x1 + 1.5, 0.75, z, 2.2, 0.14, 0.9, SC.steelLight));
-        boxes.push(b(x1 + 0.9, 0.4, z, 0.1, 0.8, 0.8, SC.steelDark));
+      const S = SORTER;
+      const top = S.y - 0.14;
+      // Zuführung vom Abförderer der Verpackung, Steigband auf die Sorterebene
+      conveyorLine(boxes, [S.infeedX, S.zStart], [S.rampX0, S.zStart], { w: 1.1, y: S.floorY - 0.14 });
+      inclineLine(boxes, [S.rampX0, S.floorY, S.zStart], [S.rampX1, S.y, S.zStart], { w: 1.1, legs: 3 });
+      conveyorLine(boxes, [S.rampX1, S.zStart], [S.x, S.zStart], { w: 1.2, y: top });
+      // Sorterlinie: gerade Strecke mit Lamellen, Pakete laufen hintereinander in +z
+      conveyorLine(boxes, [S.x, S.zStart], [S.x, S.zEnd], { w: 1.3, y: top });
+      for (let z = S.zStart + 0.5; z < S.zEnd; z += 0.5) boxes.push(b(S.x, S.y - 0.005, z, 1.0, 0.02, 0.06, SC.steelDark));
+      // Seitenwange im Westen durchgehend (Lücke an der Klärstelle), im Osten zwischen den Ausschleusungen
+      boxes.push(b(S.x - 0.68, S.y + 0.12, (S.zStart + S.clearZ - 0.7) / 2, 0.07, 0.34, S.clearZ - 0.7 - S.zStart, SC.steelLight));
+      const stops = [S.zStart + 0.7, ...S.chutes.map((c) => c.z), S.zEnd];
+      for (let i = 0; i < stops.length - 1; i++) {
+        const from = stops[i] + (i === 0 ? 0 : 0.6);
+        const to = stops[i + 1] - (i === stops.length - 2 ? 0 : 0.6);
+        if (to - from > 0.15) boxes.push(b(S.x + 0.68, S.y + 0.12, (from + to) / 2, 0.07, 0.34, to - from, SC.steelLight));
       }
-      // Scannerbrücke und Schaltschrank
-      boxes.push(b(cx - 0.9, 1.6, z0, 0.2, 3.2, 0.2, SC.steelLight), b(cx + 0.9, 1.6, z0, 0.2, 3.2, 0.2, SC.steelLight), b(cx, 3.1, z0, 2.2, 0.26, 1.5, SC.machine));
-      glow.push(b(cx, 2.94, z0, 1.7, 0.06, 0.08, SC.glow));
-      boxes.push(b(x1 - 0.6, 1, z1 + 1.6, 1.6, 2, 0.8, SC.machine));
-      glow.push(b(x1 - 0.6, 1.5, z1 + 2.02, 0.9, 0.5, 0.04, SC.glow));
+      // Scannerbrücke über der Linie
+      for (const dx of [-0.95, 0.95]) boxes.push(b(S.x + dx, S.y / 2 + 0.95, S.scannerZ, 0.18, S.y + 1.9, 0.18, SC.steelLight));
+      boxes.push(b(S.x, S.y + 1.9, S.scannerZ, 2.2, 0.26, 1.2, SC.machine));
+      glow.push(b(S.x, S.y + 1.74, S.scannerZ, 1.7, 0.06, 0.08, SC.glow));
+      // Ausschleusungen: Schrägbänder nach Osten hinunter zu den Endstellen
+      for (const c of S.chutes) {
+        boxes.push(b((S.x + 0.65 + S.chuteX0) / 2, top, c.z, S.chuteX0 - S.x - 0.65, 0.2, 1.1, SC.steel));
+        glow.push(b(S.x + 0.7, S.y + 0.04, c.z, 0.06, 0.05, 1.0, c.direct ? SC.glowBlue : SC.glow));
+        inclineLine(boxes, [S.chuteX0, S.y, c.z], [S.chuteX1, S.floorY, c.z], { w: 1.1, legs: 2 });
+        conveyorLine(boxes, [S.chuteX1, c.z], [S.chuteX1 + 0.7, c.z], { w: 1.1, y: S.floorY - 0.14, legs: false });
+      }
+      // Klärstelle: Rutsche nach Westen, Tisch mit Terminal für nicht lesbare Pakete
+      boxes.push(b(S.x - 0.75, top, S.clearZ, 0.4, 0.2, 1.0, SC.steel));
+      inclineLine(boxes, [S.x - 0.9, S.y, S.clearZ], [S.clearX, S.floorY, S.clearZ], { w: 1.0, legs: 1 });
+      boxes.push(b(S.clearX - 0.9, S.floorY / 2 - 0.05, S.clearZ, 1.6, S.floorY - 0.1, 1.5, SC.machine), b(S.clearX - 0.9, S.floorY - 0.03, S.clearZ, 1.7, 0.06, 1.6, SC.steelLight));
+      boxes.push(b(S.clearX - 1.2, S.floorY + 0.2, S.clearZ + 0.3, 0.5, 0.36, 0.4, pick(SC.carton, r)));
+      glow.push(b(S.clearX - 1.3, S.floorY + 0.45, S.clearZ - 0.55, 0.5, 0.36, 0.05, SC.glow));
+      boxes.push(b(S.clearX - 0.9, 0.8, S.clearZ + 1.25, 0.38, 1.6, 0.3, SC.person));
+      // Linienende: Antrieb, dann Filialband hinunter zur Filialbereitstellung
+      boxes.push(b(S.x + 0.95, S.y - 0.3, S.zEnd - 0.2, 0.5, 0.6, 0.8, SC.machine));
+      inclineLine(boxes, [S.x, S.y, S.zEnd], [S.x, S.floorY, S.storeZ1], { w: 1.1, legs: 2 });
+      conveyorLine(boxes, [S.x, S.storeZ1], [S.x, S.storeZ2], { w: 1.1, y: S.floorY - 0.14 });
+      // Schaltschrank der Sortersteuerung
+      boxes.push(b(S.x - 1.7, 1, 5, 0.8, 2, 1.6, SC.machine));
+      glow.push(b(S.x - 2.12, 1.5, 5, 0.04, 0.5, 0.9, SC.glow));
       break;
     }
     case 'grid': {
@@ -306,10 +371,22 @@ export function buildEquipment(e: EquipmentDef): EquipmentGeometry {
           }
         }
       } else if (e.id === 'sh-chutes') {
-        for (let i = 0; i < 8; i++) {
-          const z = cz - sz / 2 + 1 + (i * (sz - 2)) / 7;
-          boxes.push(b(cx + 0.2, 0.75, z, 1.5, 1.5, 1.3, SC.steel));
-          boxes.push(b(cx + 0.2, 1.3 + r() * 0.3, z, 1.2, 0.5 + r() * 0.4, 1, pick(SC.carton, r)));
+        const S = SORTER;
+        for (const c of S.chutes) {
+          if (c.direct) {
+            // Teleskopband: Maschinenkörper, ausgefahrener Ausleger bis in den Auflieger am Tor
+            boxes.push(b(55, 0.5, c.z, 3.4, 0.86, 1.3, SC.machine), b(55, S.floorY - 0.03, c.z, 3.4, 0.06, 1.0, SC.belt));
+            boxes.push(b((56.7 + S.gateX) / 2, S.floorY - 0.14, c.z, S.gateX - 56.7, 0.18, 0.9, SC.steel), b((56.7 + S.gateX) / 2, S.floorY - 0.03, c.z, S.gateX - 56.7, 0.05, 0.7, SC.belt));
+            glow.push(b(53.4, 0.55, c.z + 0.67, 0.5, 0.2, 0.04, SC.glowBlue));
+          } else {
+            // Rollbehälter an der Endstelle, ein voller steht zur Abholung bereit
+            for (const [x, fill] of [[S.cageX, 0.5 + r() * 0.6], [S.cageX + 1.5, 1.3]] as const) {
+              boxes.push(b(x, 0.12, c.z, 1.1, 0.14, 0.9, SC.steelDark));
+              for (const dx of [-0.52, 0.52]) for (const dz of [-0.42, 0.42]) boxes.push(b(x + dx, 0.95, c.z + dz, 0.05, 1.6, 0.05, SC.steelLight));
+              boxes.push(b(x + 0.52, 0.95, c.z, 0.04, 1.5, 0.84, SC.steel));
+              boxes.push(b(x - 0.04, 0.2 + fill / 2, c.z, 0.9, fill, 0.74, pick(SC.carton, r)));
+            }
+          }
         }
       } else if (e.id === 'sh-stage') {
         for (let i = 0; i < 9; i++) {

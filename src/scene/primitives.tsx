@@ -33,7 +33,7 @@ export function Boxes({
     items.forEach((it, i) => {
       dummy.position.set(it.p[0], it.p[1], it.p[2]);
       dummy.scale.set(it.s[0], it.s[1], it.s[2]);
-      dummy.rotation.set(0, it.ry ?? 0, 0);
+      dummy.rotation.set(it.rx ?? 0, it.ry ?? 0, it.rz ?? 0);
       dummy.updateMatrix();
       m.setMatrixAt(i, dummy.matrix);
       m.setColorAt(i, color.set(it.c));

@@ -1,14 +1,15 @@
 /**
- * Bewegte Anlagenteile: AutoStore-Roboter, Regalbediengeräte, Hängeware, Stapler, FTS, Sorterschalen.
+ * Bewegte Anlagenteile: AutoStore-Roboter, Regalbediengeräte, Hängeware, Stapler, FTS, Pakete auf dem Versandsorter.
  * Jede Animation liest den Anlagenstatus direkt aus dem Store – eine gestörte Einheit bleibt stehen.
  */
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { EquipmentDef, Status } from '../domain/types';
+import type { EquipmentDef, Status, Vec3 } from '../domain/types';
 import { STATUS_COLOR } from '../lib/colors';
 import { useNexus } from '../store/useNexus';
 import { SC, prng, railLoops } from './geometry';
+import { SORTER, SORTER_MAX_ROUTE, sorterRoute, type SorterDest } from './sorter';
 import { isClick, noRaycast, setCursor } from './primitives';
 
 const statusOf = (id: string): Status => useNexus.getState().sim.assets[id]?.status ?? 'ok';
@@ -317,43 +318,88 @@ export function Agvs({ e, tint, interactive, selectedComponent, onSelect }: Unit
   );
 }
 
-/* ---------- Schalen auf dem Versandsorter ---------- */
+/* ---------- Pakete auf dem Versandsorter ---------- */
 
-export function SorterCarriers({ e, tint }: { e: EquipmentDef; tint: number }) {
+interface ParcelRoute {
+  pts: Vec3[];
+  /** Kumulierte Länge bis zum Beginn jedes Abschnitts. */
+  cum: number[];
+  length: number;
+}
+
+function buildRoute(dest: SorterDest): ParcelRoute {
+  const pts = sorterRoute(dest);
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]));
+  return { pts, cum, length: cum[cum.length - 1] };
+}
+
+/** Ziel je Paket: Direktverladung am häufigsten, dann Filialware, Rollbehälter und selten die Klärstelle. */
+function pickDest(u: number): SorterDest {
+  if (u < 0.04) return { kind: 'clear' };
+  if (u < 0.32) return { kind: 'store' };
+  const direct = SORTER.chutes.map((c, index) => ({ c, index })).filter((x) => x.c.direct);
+  const cages = SORTER.chutes.map((c, index) => ({ c, index })).filter((x) => !x.c.direct);
+  const v = (u - 0.32) / 0.68;
+  if (v < 0.66) return { kind: 'chute', index: direct[Math.min(direct.length - 1, Math.floor((v / 0.66) * direct.length))].index };
+  return { kind: 'chute', index: cages[Math.min(cages.length - 1, Math.floor(((v - 0.66) / 0.34) * cages.length))].index };
+}
+
+/**
+ * Pakete laufen einmal über den Liniensorter: Zuführung, Steigband, Sorterlinie, dann seitlich
+ * über das Schrägband ihrer Endstelle hinunter. Am Ende ihres Wegs verschwinden sie (im Auflieger,
+ * im Rollbehälter, an der Klärstelle oder in der Filialbereitstellung) – es gibt keinen Umlauf.
+ */
+export function SorterParcels({ e, tint }: { e: EquipmentDef; tint: number }) {
   const ref = useRef<THREE.InstancedMesh>(null);
-  const w = e.size[0];
-  const d = e.size[2];
-  const per = 2 * (w + d);
-  const n = Math.floor(per / 1.5);
-  const loaded = useMemo(() => {
+  const spacing = 1.45;
+  const n = Math.floor(SORTER_MAX_ROUTE / spacing);
+  const cycle = n * spacing;
+  const parcels = useMemo(() => {
     const r = prng(99);
-    return Array.from({ length: n }, () => r() < 0.72);
+    return Array.from({ length: n }, () => ({
+      route: buildRoute(pickDest(r())),
+      size: [0.5 + r() * 0.35, 0.28 + r() * 0.3, 0.45 + r() * 0.3] as Vec3,
+      // Lücken im Strom: nicht jeder Takt ist belegt.
+      present: r() < 0.82,
+    }));
   }, [n]);
   useLayoutEffect(() => {
     const m = ref.current;
     if (!m) return;
-    loaded.forEach((l, i) => m.setColorAt(i, tmpColor.set(l ? SC.carton[i % SC.carton.length] : SC.steelLight)));
+    parcels.forEach((_, i) => m.setColorAt(i, tmpColor.set(SC.carton[i % SC.carton.length])));
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
-  }, [loaded]);
+  }, [parcels]);
   const travel = useRef(0);
   useFrame((_, dt) => {
     const m = ref.current;
     if (!m) return;
-    if (!stopped(e.id)) travel.current += Math.min(dt, 0.1) * 4.2 * (0.4 + utilOf(e.id) * 0.7);
-    const x0 = e.pos[0] - w / 2;
-    const z0 = e.pos[2] - d / 2;
+    if (!stopped(e.id)) travel.current += Math.min(dt, 0.1) * 3.4 * (0.4 + utilOf(e.id) * 0.7);
     for (let i = 0; i < n; i++) {
-      const s = ((i / n) * per + travel.current) % per;
-      let x: number;
-      let z: number;
-      if (s < w) { x = x0 + s; z = z0; }
-      else if (s < w + d) { x = x0 + w; z = z0 + (s - w); }
-      else if (s < 2 * w + d) { x = x0 + w - (s - w - d); z = z0 + d; }
-      else { x = x0; z = z0 + d - (s - 2 * w - d); }
-      const h = loaded[i] ? 0.42 : 0.08;
-      dummy.position.set(x, 1.22 + h / 2, z);
-      dummy.scale.set(0.8, h, 0.8);
-      dummy.rotation.set(0, 0, 0);
+      const p = parcels[i];
+      const s = (travel.current + i * spacing) % cycle;
+      if (!p.present || s >= p.route.length) {
+        dummy.position.set(0, -50, 0);
+        dummy.scale.set(0, 0, 0);
+        dummy.rotation.set(0, 0, 0);
+      } else {
+        const { pts, cum } = p.route;
+        let k = 0;
+        while (k < cum.length - 2 && s >= cum[k + 1]) k++;
+        const a = pts[k];
+        const c = pts[k + 1];
+        const t = (s - cum[k]) / (cum[k + 1] - cum[k]);
+        const dx = c[0] - a[0];
+        const dy = c[1] - a[1];
+        const dz = c[2] - a[2];
+        // Auf Schrägbändern liegt das Paket in der Bandneigung.
+        const alongX = Math.abs(dx) >= Math.abs(dz);
+        const slope = Math.abs(dy) > 0.01 ? Math.atan(dy / (alongX ? dx : dz)) : 0;
+        const up = p.size[1] / 2 + 0.02;
+        dummy.position.set(a[0] + dx * t, a[1] + dy * t + up * Math.cos(slope), a[2] + dz * t);
+        dummy.scale.set(p.size[0], p.size[1], p.size[2]);
+        dummy.rotation.set(alongX ? 0 : -slope, 0, alongX ? slope : 0);
+      }
       dummy.updateMatrix();
       m.setMatrixAt(i, dummy.matrix);
     }
