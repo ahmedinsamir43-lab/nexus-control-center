@@ -122,7 +122,7 @@ export function inclineLine(out: BoxItem[], a: Vec3, c: Vec3, opts: { w?: number
 }
 
 /** Gemeinsame Maße der vier Packlinien und des Kartonaufrichters. */
-const PACK_LINE = {
+export const PACK_LINE = {
   /** Packplätze entlang der Linie (x). */
   desks: [15, 18, 21, 24, 27],
   /** Etikettierer. */
@@ -132,6 +132,9 @@ const PACK_LINE = {
   /** Verteilband für Leerkartons am Kartonaufrichter. */
   cartonX: 11.9,
   cartonY: 1.7,
+  /** Abstand des Paketbands von der Linienmitte (z) und Höhe der Bandoberfläche. */
+  beltDz: -0.55,
+  beltTop: 0.93,
 };
 
 /** Behälter hinter den Prüfplätzen: Farbe der Einstufung (A-Ware, B-Ware, Sperrlager) und Füllhöhe. */
@@ -425,7 +428,7 @@ export function buildEquipment(e: EquipmentDef): EquipmentGeometry {
         // die Leerkartons vom Kartonaufrichter. Jeder Packplatz steht direkt am Band und schiebt das
         // fertige Paket über eine Rollenplatte darauf; vor dem Abförderer sitzt der Etikettierer.
         const P = PACK_LINE;
-        const zBelt = cz - 0.55;
+        const zBelt = cz + P.beltDz;
         const zCarton = cz - 0.75;
         conveyorLine(boxes, [cx - sx / 2, zBelt], [P.outX, zBelt], { w: 0.9 });
         for (const side of [-0.45, 0.45]) boxes.push(b((cx - sx / 2 + P.outX) / 2, 0.97, zBelt + side, P.outX - cx + sx / 2, 0.12, 0.06, SC.steelLight));
@@ -442,12 +445,7 @@ export function buildEquipment(e: EquipmentDef): EquipmentGeometry {
           workstation(boxes, glow, x, cz + 0.3, 1, r);
           boxes.push(b(x + 0.35, 0.94, cz - 0.1, 0.62, 0.05, 0.5, SC.steelLight));
         }
-        // Fertige Pakete auf dem Band – nach Osten werden es mehr, weil jeder Platz dazukommt
-        for (let x = 15.6; x < P.outX - 0.4; x += 0.95) {
-          if (Math.abs(x - P.labelX) < 0.5 || r() > 0.25 + ((x - 15) / 17) * 0.55) continue;
-          const h = 0.26 + r() * 0.2;
-          boxes.push(b(x, 0.93 + h / 2, zBelt, 0.5 + r() * 0.16, h, 0.42, pick(SC.carton, r)));
-        }
+        // Die fertigen Pakete auf dem Band sind bewegt (BeltParcels in Animated.tsx).
         // Etikettierer: Portal über dem Paketband
         for (const side of [-0.62, 0.62]) boxes.push(b(P.labelX, 0.95, zBelt + side, 0.14, 1.9, 0.14, SC.steelLight));
         boxes.push(b(P.labelX, 1.9, zBelt, 0.3, 0.16, 1.4, SC.machine), b(P.labelX, 1.6, zBelt, 0.5, 0.44, 0.6, SC.machine));

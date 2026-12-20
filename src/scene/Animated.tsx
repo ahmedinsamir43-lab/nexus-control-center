@@ -1,14 +1,16 @@
 /**
- * Bewegte Anlagenteile: AutoStore-Roboter, Regalbediengeräte, Hängeware, Stapler, FTS, Pakete auf dem Versandsorter.
+ * Bewegte Anlagenteile: AutoStore-Roboter, Regalbediengeräte, Hängeware, Stapler, FTS, Pakete auf den Packbändern
+ * und auf dem Versandsorter.
  * Jede Animation liest den Anlagenstatus direkt aus dem Store – eine gestörte Einheit bleibt stehen.
  */
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
+import { EQUIPMENT } from '../data/layout';
 import type { EquipmentDef, Status, Vec3 } from '../domain/types';
 import { STATUS_COLOR } from '../lib/colors';
 import { useNexus } from '../store/useNexus';
-import { SC, prng, railLoops } from './geometry';
+import { PACK_LINE, SC, prng, railLoops } from './geometry';
 import { SORTER, SORTER_MAX_ROUTE, sorterRoute, type SorterDest } from './sorter';
 import { isClick, noRaycast, setCursor } from './primitives';
 
@@ -406,6 +408,108 @@ export function SorterParcels({ e, tint }: { e: EquipmentDef; tint: number }) {
     m.instanceMatrix.needsUpdate = true;
   });
   const tintColor = useMemo(() => new THREE.Color(tint, tint, tint), [tint]);
+  return (
+    <instancedMesh key={n} ref={ref} args={[undefined, undefined, n]} frustumCulled={false} raycast={noRaycast}>
+      <boxGeometry />
+      <meshStandardMaterial color={tintColor} roughness={0.8} />
+    </instancedMesh>
+  );
+}
+
+/* ---------- Pakete auf den Packbändern und dem Abförderer ---------- */
+
+/** Ein gerades Band, auf das an mehreren Stellen Pakete von der Seite aufgeschoben werden. */
+interface BeltSpec {
+  /** Anfang des Bands (Oberkante). */
+  from: Vec3;
+  /** Laufrichtung in x und z (Einheitsvektor). */
+  dir: [number, number];
+  length: number;
+  /** Stellen entlang des Bands, an denen Pakete dazukommen (Abstand vom Anfang). */
+  entries: number[];
+  /** Seitlicher Versatz, aus dem ein Paket auf das Band geschoben wird (x, z). */
+  side: [number, number];
+  /** Bandgeschwindigkeit bei voller Auslastung. */
+  speed: number;
+}
+
+/** Bänder der Verpackung: je Packlinie das Paketband, dazu der Abförderer, in den alle vier münden. */
+function beltSpec(e: EquipmentDef): BeltSpec | null {
+  const P = PACK_LINE;
+  if (e.id.startsWith('pc-line')) {
+    const x0 = P.desks[0];
+    return {
+      from: [x0, P.beltTop, e.pos[2] + P.beltDz], dir: [1, 0], length: P.outX + 0.5 - x0,
+      entries: P.desks.map((x) => x + 0.35 - x0), side: [0, 0.45], speed: 1.5,
+    };
+  }
+  if (e.id === 'pc-conv') {
+    const z0 = e.pos[2] + e.size[2] / 2;
+    const lines = EQUIPMENT.filter((x) => x.id.startsWith('pc-line')).map((x) => x.pos[2] + P.beltDz);
+    return {
+      from: [e.pos[0], P.beltTop, z0], dir: [0, -1], length: e.size[2],
+      entries: lines.map((z) => z0 - z).sort((a, c) => a - c), side: [-0.7, 0], speed: 1.9,
+    };
+  }
+  return null;
+}
+
+/**
+ * Pakete laufen über das Band und verschwinden an seinem Ende (Übergabe an die nächste Strecke).
+ * Jedes Paket kommt an einem Packplatz bzw. an einer Einmündung dazu – deshalb wird das Band zum
+ * Ende hin voller. Steht die Anlage, bleiben die Pakete liegen.
+ */
+export function BeltParcels({ e, tint }: { e: EquipmentDef; tint: number }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const spec = useMemo(() => beltSpec(e), [e]);
+  const spacing = 1.05;
+  const n = spec ? Math.ceil(spec.length / spacing) : 0;
+  const cycle = n * spacing;
+  const parcels = useMemo(() => {
+    if (!spec) return [];
+    const r = prng([...e.id].reduce((a, ch) => a + ch.charCodeAt(0), 17));
+    return Array.from({ length: n }, () => ({
+      entry: spec.entries[Math.floor(r() * spec.entries.length)],
+      size: [0.5 + r() * 0.18, 0.26 + r() * 0.22, 0.4 + r() * 0.08] as Vec3,
+      present: r() < 0.86,
+    }));
+  }, [spec, n, e.id]);
+  useLayoutEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    parcels.forEach((_, i) => m.setColorAt(i, tmpColor.set(SC.carton[(i * 7) % SC.carton.length])));
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }, [parcels]);
+  const travel = useRef(0);
+  useFrame((_, dt) => {
+    const m = ref.current;
+    if (!m || !spec) return;
+    if (!stopped(e.id)) travel.current += Math.min(dt, 0.1) * spec.speed * (0.4 + utilOf(e.id) * 0.7);
+    const alongX = spec.dir[0] !== 0;
+    for (let i = 0; i < n; i++) {
+      const p = parcels[i];
+      const s = (travel.current + i * spacing) % cycle;
+      if (!p.present || s < p.entry || s > spec.length) {
+        dummy.position.set(0, -50, 0);
+        dummy.scale.set(0, 0, 0);
+      } else {
+        // Die ersten Zentimeter: Das Paket wird von der Seite auf das Band geschoben.
+        const push = 1 - Math.min(1, (s - p.entry) / 0.5);
+        dummy.position.set(
+          spec.from[0] + spec.dir[0] * s + spec.side[0] * push,
+          spec.from[1] + p.size[1] / 2 + 0.01,
+          spec.from[2] + spec.dir[1] * s + spec.side[1] * push,
+        );
+        dummy.scale.set(alongX ? p.size[0] : p.size[2], p.size[1], alongX ? p.size[2] : p.size[0]);
+      }
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      m.setMatrixAt(i, dummy.matrix);
+    }
+    m.instanceMatrix.needsUpdate = true;
+  });
+  const tintColor = useMemo(() => new THREE.Color(tint, tint, tint), [tint]);
+  if (!spec) return null;
   return (
     <instancedMesh key={n} ref={ref} args={[undefined, undefined, n]} frustumCulled={false} raycast={noRaycast}>
       <boxGeometry />
