@@ -235,7 +235,8 @@ export const EQUIPMENT: EquipmentDef[] = [
     ['Tor RT-1', 'gate', [-21, 1.6, 31.2]], ['Scanner RT', 'scanner', [-14, 1.5, 28.4]],
   ]),
   eq('rt-qc', 'returns', 'Qualitätsprüfung', 'station', 'manual', [0, 1.1, 23.5], [20, 2.2, 5], 0.4, [
-    ['Prüfplatz 1', 'workplace', [-7, 1.4, 23.5]], ['Prüfplatz 4', 'workplace', [0, 1.4, 23.5]], ['Prüfplatz 7', 'workplace', [7, 1.4, 23.5]],
+    // Gruppen statt einzelner Plätze: keine Auswertung, die sich auf eine Person beziehen lässt.
+    ['Prüfplätze 1 bis 4', 'workplace', [-6, 1.4, 23.8]], ['Prüfplätze 5 bis 7', 'workplace', [1, 1.4, 23.8]], ['Prüfplätze 8 bis 10', 'workplace', [7, 1.4, 23.8]],
   ]),
   eq('rt-block', 'returns', 'Sperrlager', 'rack', 'manual', [25, 2, 27], [14, 4, 7], 0.1, [
     ['Sperrlager-Übergabe', 'buffer', [17.5, 0.9, 27]],

@@ -101,7 +101,7 @@ export function Robots({ e, tint, interactive, selectedComponent, onSelect }: Un
       g.position.set(s.x, s.home[1], s.z);
     });
   });
-  const body = useMemo(() => new THREE.Color(SC.person).multiplyScalar(tint), [tint]);
+  const body = useMemo(() => new THREE.Color(SC.robotBody).multiplyScalar(tint), [tint]);
   return (
     <>
       {e.components.map((c, i) => (

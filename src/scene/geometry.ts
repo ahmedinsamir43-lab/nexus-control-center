@@ -36,7 +36,7 @@ export const SC = {
   tote: ['#2b6cb0', '#3b82c4', '#1f5a99'],
   carton: ['#a58a63', '#8f7650', '#b79b72', '#7d6845'],
   garment: ['#c9d4e6', '#7f93b3', '#4f6c99', '#b7a6e6', '#d9b9c9', '#8fb7c9'],
-  person: '#d5deea',
+  robotBody: '#d5deea',
   trailer: '#cfd8e6',
   cab: '#2389ff',
   machine: '#2a3d59',
@@ -121,14 +121,16 @@ export function inclineLine(out: BoxItem[], a: Vec3, c: Vec3, opts: { w?: number
   }
 }
 
+/** Behälter hinter den Prüfplätzen: Farbe der Einstufung (A-Ware, B-Ware, Sperrlager) und Füllhöhe. */
+const QC_BINS: [string, number][] = [['#9887ef', 0.3], ['#20c8e8', 0.14], ['#5f6f89', 0.1]];
+
+/** Arbeitsplatz mit Tisch, Ware und Bildschirm. Das Modell zeigt bewusst keine menschlichen Figuren. */
 function workstation(out: BoxItem[], glow: BoxItem[], x: number, z: number, faceZ: number, r: () => number): void {
   out.push(b(x, 0.45, z, 1.4, 0.9, 0.8, SC.machine));
   out.push(b(x, 0.93, z, 1.5, 0.06, 0.9, SC.steelLight));
   out.push(b(x + 0.35, 1.12, z, 0.5, 0.32, 0.4, pick(SC.carton, r)));
   glow.push(b(x - 0.4, 1.35, z - faceZ * 0.3, 0.5, 0.36, 0.05, SC.glow));
   out.push(b(x - 0.4, 1.1, z - faceZ * 0.3, 0.06, 0.3, 0.06, SC.steelDark));
-  // Person am Arbeitsplatz
-  out.push(b(x, 0.8, z + faceZ * 0.85, 0.38, 1.6, 0.3, SC.person));
 }
 
 function rackRows(out: BoxItem[], e: EquipmentDef, r: () => number): void {
@@ -268,7 +270,6 @@ export function buildEquipment(e: EquipmentDef): EquipmentGeometry {
       boxes.push(b(S.clearX - 0.9, S.floorY / 2 - 0.05, S.clearZ, 1.6, S.floorY - 0.1, 1.5, SC.machine), b(S.clearX - 0.9, S.floorY - 0.03, S.clearZ, 1.7, 0.06, 1.6, SC.steelLight));
       boxes.push(b(S.clearX - 1.2, S.floorY + 0.2, S.clearZ + 0.3, 0.5, 0.36, 0.4, pick(SC.carton, r)));
       glow.push(b(S.clearX - 1.3, S.floorY + 0.45, S.clearZ - 0.55, 0.5, 0.36, 0.05, SC.glow));
-      boxes.push(b(S.clearX - 0.9, 0.8, S.clearZ + 1.25, 0.38, 1.6, 0.3, SC.person));
       // Linienende: Antrieb, dann Filialband hinunter zur Filialbereitstellung
       boxes.push(b(S.x + 0.95, S.y - 0.3, S.zEnd - 0.2, 0.5, 0.6, 0.8, SC.machine));
       inclineLine(boxes, [S.x, S.y, S.zEnd], [S.x, S.floorY, S.storeZ1], { w: 1.1, legs: 2 });
@@ -309,7 +310,6 @@ export function buildEquipment(e: EquipmentDef): EquipmentGeometry {
         boxes.push(b(x, 1.72, cz - 0.2, 0.8, 0.4, 0.56, pick(SC.tote, r)));
         glow.push(b(x + 0.75, 2.1, cz - 0.9, 0.5, 0.4, 0.05, SC.glow));
         boxes.push(b(x + 0.75, 1.75, cz - 0.9, 0.06, 0.5, 0.06, SC.steelDark));
-        boxes.push(b(x, 0.8, cz + 1.2, 0.38, 1.6, 0.3, SC.person));
       }
       break;
     }
@@ -402,6 +402,24 @@ export function buildEquipment(e: EquipmentDef): EquipmentGeometry {
           boxes.push(b(cx, 2.75, cz + dz, 1.4, 0.3, 2.2, SC.steel));
           glow.push(b(cx + 1.12, 1.7, cz + dz, 0.04, 0.5, 0.9, SC.glow));
           for (let i = 0; i < 3; i++) boxes.push(b(cx + 0.2, 0.2 + i * 0.36, cz + dz * 0.3 + (dz > 0 ? -1 : 1) * 0.2, 1.2, 0.3, 1.6, pick(SC.carton, r)));
+        }
+      } else if (e.id === 'rt-qc') {
+        // Zehn Prüfplätze an der Zuführlinie – bewusst ohne Figuren. Hinter jedem Tisch stehen drei
+        // Behälter in den Farben der Einstufung: A-Ware, B-Ware und Sperrlager.
+        conveyorLine(boxes, [cx - sx / 2, cz - sz * 0.22], [cx + sx / 2, cz - sz * 0.22], { w: 0.9 });
+        for (let i = 0; i < 10; i++) {
+          const x = cx - 9 + i * 2;
+          const z = cz + 0.3;
+          boxes.push(b(x, 0.45, z, 1.5, 0.9, 0.85, SC.machine), b(x, 0.93, z, 1.6, 0.06, 0.95, SC.steelLight));
+          // Ware auf dem Prüftisch, Bildschirm mit dem Prüfbogen
+          boxes.push(b(x + 0.35, 1.08, z, 0.5, 0.24, 0.4, pick(SC.carton, r)));
+          boxes.push(b(x - 0.42, 1.1, z - 0.32, 0.06, 0.3, 0.06, SC.steelDark));
+          glow.push(b(x - 0.42, 1.36, z - 0.32, 0.5, 0.34, 0.05, SC.glow));
+          QC_BINS.forEach(([color, fill], k) => {
+            const bx = x + (k - 1) * 0.52;
+            boxes.push(b(bx, 0.3, z + 1.5, 0.46, 0.6, 0.6, SC.steelDark));
+            glow.push(b(bx, 0.6 + fill / 2, z + 1.5, 0.38, fill, 0.52, color));
+          });
         }
       } else {
         // Arbeitsplätze entlang einer Förderlinie

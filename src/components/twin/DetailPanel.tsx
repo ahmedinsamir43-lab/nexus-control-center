@@ -7,10 +7,11 @@ import { ChevronRight, TriangleAlert } from 'lucide-react';
 import { ASSET_BY_ID, EQUIPMENT_BY_ID, EQUIPMENT_BY_ZONE, SYSTEM_LABEL, ZONES, ZONE_BY_ID } from '../../data/layout';
 import { FLOW_LABEL, FLOW_UNIT } from '../../data/flows';
 import type { FlowClass, ZoneId } from '../../domain/types';
+import { GRADE_LABEL, QC_STATION_COUNT, findingStats, qcStaffed, type QcGrade } from '../../domain/returnsQc';
 import { CHANNEL_COLOR, C } from '../../lib/colors';
-import { fmt1, fmtDateTime, fmtInt, fmtPct } from '../../lib/format';
+import { fmt1, fmtDateTime, fmtInt, fmtPct, fmtShare } from '../../lib/format';
 import { useNexus } from '../../store/useNexus';
-import { LineChart } from '../charts';
+import { LineChart, StackBar } from '../charts';
 import { Meter, PriorityBadge, Stat, StatusDot, StatusTag, cx, utilColor } from '../ui';
 
 const CLASSES: FlowClass[] = ['inbound', 'online', 'store', 'returns', 'transfer'];
@@ -137,6 +138,68 @@ function ZoneDetail({ zone }: { zone: ZoneId }) {
   );
 }
 
+/** Farben der Einstufung – dieselben wie auf der Retourenseite und an den Behältern im 3D-Modell. */
+const GRADE_COLOR: Record<QcGrade, string> = { A: CHANNEL_COLOR.returns, B: C.cyan, S: C.dim };
+
+/**
+ * Qualitätsbefunde im 3D-Modell: Ergebnis der Prüfung und die Befunde des Tages.
+ * An der Qualitätsprüfung alle Befunde, am Sperrlager nur die Sperrgründe. Ohne Personenbezug.
+ */
+function QualityNote({ blockedOnly }: { blockedOnly: boolean }) {
+  const sim = useNexus((s) => s.sim);
+  const setView = useNexus((s) => s.setView);
+  const setReturnsTab = useNexus((s) => s.setReturnsTab);
+  const r = sim.returns;
+  const findings = useMemo(() => findingStats(sim).filter((f) => !blockedOnly || f.blocking), [sim, blockedOnly]);
+  const grades = [
+    { grade: 'A' as const, value: r.gradeA }, { grade: 'B' as const, value: r.gradeB }, { grade: 'S' as const, value: r.blocked },
+  ];
+  const max = Math.max(1, ...findings.map((f) => f.count));
+  const blockedToday = (r.processedToday * r.blocked) / 100;
+  return (
+    <div className="rounded-lg border border-line bg-raise/40 px-3 py-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[13.5px] font-semibold">{blockedOnly ? 'Sperrgründe heute' : 'Qualitätsbefunde heute'}</span>
+        <span className="label">{blockedOnly ? `≈ ${fmtInt(blockedToday)} gesperrt` : `${qcStaffed(sim)} von ${QC_STATION_COUNT} Plätzen besetzt`}</span>
+      </div>
+      {!blockedOnly && (
+        <>
+          <div className="mt-2"><StackBar height={10} segments={grades.map((g) => ({ label: GRADE_LABEL[g.grade], value: g.value, color: GRADE_COLOR[g.grade] }))} /></div>
+          <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12.5px]">
+            {grades.map((g) => (
+              <li key={g.grade} className="flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full" style={{ background: GRADE_COLOR[g.grade] }} aria-hidden />
+                <span className="text-mute">{GRADE_LABEL[g.grade]}</span>
+                <span className="tnum font-semibold">{fmtPct(g.value)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {r.processedToday < 1 ? (
+        <p className="mt-2 text-[13px] text-mute">Heute ist noch keine Retoure geprüft.</p>
+      ) : (
+        <ul className="mt-2 space-y-1.5">
+          {findings.map((f) => (
+            <li key={f.key}>
+              <div className="flex items-baseline justify-between gap-2 text-[13px]">
+                <span className="truncate">{f.label}{!blockedOnly && <span className="label ml-1.5">{fmtShare(f.share)}</span>}</span>
+                <span className="tnum shrink-0 font-semibold">{fmtInt(f.count)}</span>
+              </div>
+              <div className="mt-0.5 h-1 w-full rounded-full bg-[rgb(126_160_214_/_0.14)]">
+                <div className="h-full rounded-full" style={{ width: `${(f.count / max) * 100}%`, background: f.blocking ? GRADE_COLOR.S : GRADE_COLOR.B }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className="btn mt-2.5 !h-[26px] !px-2 text-[12.5px]" onClick={() => { setReturnsTab('qc'); setView('returns'); }}>
+        Qualitätsprüfung öffnen
+      </button>
+    </div>
+  );
+}
+
 function AssetDetail({ assetId }: { assetId: string }) {
   const ref = ASSET_BY_ID[assetId];
   const a = useNexus((s) => s.sim.assets[assetId]);
@@ -161,6 +224,7 @@ function AssetDetail({ assetId }: { assetId: string }) {
         <Stat label="Aktueller Rückstau" value={fmtInt(a.backlog * zone.unitFactor)} unit={unitBase} size="md" />
         <Stat label="Letzte Wartung" value={fmtDateTime(a.lastMaintenance)} size="md" sub={`vor ${fmt1((now - a.lastMaintenance) / 86_400_000)} Tagen`} />
       </div>
+      {(e.id === 'rt-qc' || e.id === 'rt-block') && <QualityNote blockedOnly={e.id === 'rt-block'} />}
       <div>
         <div className="label mb-1">Störungsstatus</div>
         {a.incidentId || (ref.component === null && e.components.some((c) => assets[c.id].incidentId))
