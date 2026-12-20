@@ -22,7 +22,7 @@ const NAV: { view: View; label: string; icon: typeof Boxes }[] = [
 function SiteSketch() {
   return (
     <svg viewBox="0 0 160 70" className="block w-full" aria-hidden>
-      <g strokeLinejoin="round" fill="none" stroke="#85858b" strokeWidth="1">
+      <g strokeLinejoin="round" fill="none" stroke="#9a9aa0" strokeWidth="1">
         <polygon points="20,44 80,30 140,44 80,58" opacity="0.5" />
         <polygon points="34,38 34,26 80,15 80,27" />
         <polygon points="80,27 80,15 126,26 126,38" />
@@ -41,7 +41,7 @@ export function Sidebar() {
   const setView = useNexus((s) => s.setView);
   const faults = useNexus((s) => openFaultCount(s.sim));
   return (
-    <nav className="flex w-[208px] shrink-0 flex-col border-r border-line bg-bg2 py-3 max-[1280px]:w-[60px]" aria-label="Hauptnavigation">
+    <nav className="flex w-[208px] shrink-0 flex-col border-r border-line bg-black/20 py-3 max-[1280px]:w-[60px]" aria-label="Hauptnavigation">
       <ul className="space-y-0.5 px-2">
         {NAV.map(({ view: v, label, icon: Icon }) => {
           const active = v === view;

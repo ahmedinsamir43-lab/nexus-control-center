@@ -32,7 +32,7 @@ export function Header() {
   };
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-bg2 px-4">
+    <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-black/20 px-4">
       <div className="flex items-center gap-2.5">
         <Logo size={28} />
         <span className="text-[18px] font-medium tracking-[0.04em]">NEXUS</span>

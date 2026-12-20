@@ -7,14 +7,16 @@
  * NEXUS Designsystem – Tokens (Testfassung nach der unslop-Methode von Damir Sokolovsky, @heydamir).
  * Flächen, Rahmen und Text kommen aus einer neutralen Graphit-Skala; das NEXUS-Blau ist die einzige
  * Akzentfarbe und markiert Auswahl und Fokus. Statusfarben sind reserviert und nie Serienfarbe.
+ * Die Flächen sind leicht durchsichtig: Dahinter liegt ein unscharfes, warm getöntes Bild des 3D-Lagers
+ * (src/assets/backdrop.jpg), das durch Karten, Navigation und Kopfzeile schimmert.
  */
 @theme {
   --color-bg: #141415;
   --color-bg2: #0f0f10;
   --color-card: #19191b;
-  --color-raise: #232325;
-  --color-line: rgb(237 237 237 / 0.08);
-  --color-line2: rgb(237 237 237 / 0.14);
+  --color-raise: rgb(237 237 237 / 0.09);
+  --color-line: rgb(237 237 237 / 0.1);
+  --color-line2: rgb(237 237 237 / 0.16);
   --color-primary: #2389ff;
   --color-cyan: #20c8e8;
   --color-ok: #4cc38a;
@@ -22,8 +24,8 @@
   --color-danger: #e5484d;
   --color-maint: #8a94a6;
   --color-ink: #ededed;
-  --color-mute: #a1a1a6;
-  --color-dim: #85858b;
+  --color-mute: #b4b4b8;
+  --color-dim: #9a9aa0;
   /* Kanalfarben (CVD-sicher in dieser Reihenfolge) */
   --color-online: #2389ff;
   --color-store: #e24d8b;
@@ -38,7 +40,7 @@
 html, body, #root { height: 100%; }
 body {
   margin: 0;
-  background: var(--color-bg);
+  background: #0d0d0f;
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 14px;
@@ -47,20 +49,32 @@ body {
   overflow: hidden;
 }
 * { scrollbar-width: thin; scrollbar-color: rgb(237 237 237 / 0.16) transparent; }
-button { font: inherit; color: inherit; cursor: pointer; }
+/* In der Basisebene, damit .btn-primary und .btn-danger ihre eigene Schriftfarbe durchsetzen. */
+@layer base { button { font: inherit; color: inherit; cursor: pointer; } }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 6px; }
 
+/* Hintergrund der ganzen Anwendung: das unscharfe Lagerbild, darüber ein dunkler Schleier für den Kontrast. */
+.app-backdrop {
+  position: fixed; inset: 0; z-index: -1;
+  background: #0d0d0f url("./assets/backdrop.jpg") center / cover no-repeat;
+}
+.app-backdrop::after { content: ""; position: absolute; inset: 0; background: rgb(13 13 15 / 0.5); }
+
 @layer components {
+  /* Karte: getöntes Glas. Der Hintergrund ist bereits unscharf, deshalb braucht die Karte keinen eigenen Weichzeichner. */
   .panel {
     position: relative;
     border-radius: var(--radius-panel);
     border: 1px solid var(--color-line);
-    background: var(--color-card);
+    background: rgb(237 237 237 / 0.045);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
   }
-  /* Bedienleisten über der 3D-Ansicht: deckende Fläche mit Haarlinie, kein Glaseffekt. */
+  /* Bedienleisten über der 3D-Ansicht: Milchglas, weil dahinter ein scharfes Bild liegt. */
   .glass {
-    border: 1px solid var(--color-line);
-    background: rgb(20 20 21 / 0.94);
+    border: 1px solid var(--color-line2);
+    background: rgb(22 22 24 / 0.72);
+    -webkit-backdrop-filter: blur(16px) saturate(1.3);
+    backdrop-filter: blur(16px) saturate(1.3);
   }
   .label { color: var(--color-mute); font-size: 12.5px; }
   .value-xl { font-size: 32px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -72,7 +86,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     font-size: 13px; font-weight: 500; white-space: nowrap;
     transition: background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
   }
-  .btn:hover:not(:disabled) { background: #2c2c2f; border-color: rgb(237 237 237 / 0.2); }
+  .btn:hover:not(:disabled) { background: rgb(237 237 237 / 0.14); border-color: rgb(237 237 237 / 0.24); }
   .btn:active:not(:disabled) { transform: scale(0.98); }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
   /* Hauptaktion auf dunklem Grund: helle Fläche mit dunkler Schrift, das Blau bleibt der Auswahl vorbehalten. */
@@ -80,20 +94,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .btn-primary:hover:not(:disabled) { background: #ffffff; border-color: #ffffff; }
   .btn-danger { border-color: rgb(229 72 77 / 0.5); color: #f08a8d; }
   .btn-danger:hover:not(:disabled) { background: rgb(229 72 77 / 0.14); border-color: var(--color-danger); }
-  .btn-on { background: #2c2c2f; border-color: rgb(237 237 237 / 0.24); color: var(--color-ink); box-shadow: inset 0 -2px 0 var(--color-primary); }
+  .btn-on { background: rgb(237 237 237 / 0.14); border-color: rgb(237 237 237 / 0.24); color: var(--color-ink); box-shadow: inset 0 -2px 0 var(--color-primary); }
   .icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; border: 1px solid transparent; color: var(--color-mute); transition: background-color 0.15s var(--ease-out), color 0.15s var(--ease-out); }
   .icon-btn:hover { color: var(--color-ink); background: rgb(237 237 237 / 0.08); }
   .row-hover { transition: background 0.12s; }
   .row-hover:hover { background: rgb(237 237 237 / 0.05); }
   .tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .tbl th { text-align: left; font-weight: 400; color: var(--color-dim); padding: 8px 10px; border-bottom: 1px solid var(--color-line); white-space: nowrap; position: sticky; top: 0; background: var(--color-card); z-index: 1; }
+  .tbl th { text-align: left; font-weight: 400; color: var(--color-dim); padding: 8px 10px; border-bottom: 1px solid var(--color-line); white-space: nowrap; position: sticky; top: 0; background: rgb(36 34 33 / 0.7); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); z-index: 1; }
   .tbl td { padding: 8px 10px; border-bottom: 1px solid rgb(237 237 237 / 0.05); white-space: nowrap; }
   .tbl tr.clickable { cursor: pointer; }
   .tbl tr.clickable:hover td { background: rgb(237 237 237 / 0.04); }
   .tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
   .input {
     height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--color-line2);
-    background: var(--color-bg2); color: var(--color-ink); font: inherit; font-size: 13px;
+    background: rgb(0 0 0 / 0.28); color: var(--color-ink); font: inherit; font-size: 13px;
   }
   select.input { padding-right: 26px; }
   .scroll-y { overflow-y: auto; min-height: 0; }

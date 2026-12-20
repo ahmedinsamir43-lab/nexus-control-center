@@ -5,7 +5,7 @@ export const C = {
   bg: '#141415', bg2: '#0f0f10', card: '#19191b', raise: '#232325',
   line: 'rgba(237,237,237,0.08)', grid: 'rgba(237,237,237,0.07)', axis: 'rgba(237,237,237,0.2)',
   primary: '#2389ff', cyan: '#20c8e8', ok: '#4cc38a', warn: '#e5a23d', danger: '#e5484d', maint: '#8a94a6',
-  ink: '#ededed', mute: '#a1a1a6', dim: '#85858b',
+  ink: '#ededed', mute: '#b4b4b8', dim: '#9a9aa0',
 };
 
 export const STATUS_COLOR: Record<Status, string> = { ok: C.ok, warn: C.warn, critical: C.danger, maintenance: C.maint };

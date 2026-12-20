@@ -37,7 +37,7 @@ function KpiCard({
   return (
     <button
       type="button" onClick={onClick} title={`${label} – Details öffnen`}
-      className="flex min-w-0 flex-col bg-card px-5 py-4 text-left transition-colors hover:bg-raise max-[1500px]:px-4 max-[1500px]:py-3"
+      className="flex min-w-0 flex-col px-5 py-4 text-left shadow-[1px_0_0_var(--color-line),0_1px_0_var(--color-line)] transition-colors hover:bg-raise max-[1500px]:px-4 max-[1500px]:py-3"
     >
       <div className="flex items-center gap-2 text-[13px] text-mute">
         <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -119,7 +119,7 @@ export default function OverviewPage() {
   return (
     <div className="scroll-y flex h-full flex-col gap-3 p-3">
       {/* KPI-Leiste */}
-      <div data-tour="kpis" className="grid shrink-0 grid-cols-5 gap-px overflow-hidden rounded-[12px] border border-line bg-line max-[1100px]:grid-cols-3">
+      <div data-tour="kpis" className="panel grid shrink-0 grid-cols-5 overflow-hidden max-[1100px]:grid-cols-3">
         <KpiCard label="Aufträge heute" value={fmtInt(k.ordersToday)} delta={<Delta value={ordersVsPlan(sim)} />} deltaNote="ggü. Plan" status="ok" onClick={() => setView('orders')} />
         <KpiCard label="Durchsatz Aufträge/h" value={fmtInt(k.throughput)} delta={<Delta value={d.throughput.pct} />} deltaNote="ggü. Vorstunde" status={st.throughput} onClick={() => setView('analytics')} />
         <KpiCard label="SLA termingerecht" value={fmtPct(k.sla)} delta={<Delta value={d.sla.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" status={st.sla} onClick={() => setView('shipping')} />

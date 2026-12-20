@@ -192,7 +192,7 @@ export function Segmented<T extends string>({
   ariaLabel?: string;
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-line bg-bg2 p-0.5" role="group" aria-label={ariaLabel}>
+    <div className="inline-flex rounded-lg border border-line bg-black/25 p-0.5" role="group" aria-label={ariaLabel}>
       {options.map((o) => (
         <button
           key={o.value}

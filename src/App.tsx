@@ -75,7 +75,8 @@ export function App() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative isolate flex h-full flex-col">
+      <div className="app-backdrop" aria-hidden="true" />
       <Header />
       <div className="flex min-h-0 flex-1">
         <Sidebar />
