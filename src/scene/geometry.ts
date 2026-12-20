@@ -19,27 +19,27 @@ export interface BoxItem {
   rz?: number;
 }
 
-/** Farbpalette der Szene – kühl und zurückhaltend, Statusfarben bleiben den Overlays vorbehalten. */
+/** Farbpalette der Szene – neutrales Graphit wie die übrige Oberfläche; Regale in gedecktem Stahlblau, Statusfarben bleiben den Overlays vorbehalten. */
 export const SC = {
-  ground: '#07101d',
-  road: '#101c2e',
-  mark: '#2a3d5c',
-  floor: '#0e1a2d',
-  floorLine: '#1d3050',
-  steelDark: '#22324a',
-  steel: '#33496a',
-  steelLight: '#5a7aa6',
-  belt: '#131d2d',
-  rack: '#2c64b4',
-  beam: '#4f6f9c',
-  bin: ['#3f5878', '#4a6690', '#35506f', '#5879a6', '#2f4866'],
-  tote: ['#2b6cb0', '#3b82c4', '#1f5a99'],
+  ground: '#0e0e10',
+  road: '#1b1b1d',
+  mark: '#48484d',
+  floor: '#1d1d20',
+  floorLine: '#3a3a40',
+  steelDark: '#383a40',
+  steel: '#52565f',
+  steelLight: '#8a909c',
+  belt: '#222225',
+  rack: '#5b7096',
+  beam: '#7a8291',
+  bin: ['#585d67', '#666c78', '#4c5059', '#7a818e', '#43464e'],
+  tote: ['#4f6e9b', '#6182ab', '#425f86'],
   carton: ['#a58a63', '#8f7650', '#b79b72', '#7d6845'],
   garment: ['#c9d4e6', '#7f93b3', '#4f6c99', '#b7a6e6', '#d9b9c9', '#8fb7c9'],
   robotBody: '#d5deea',
   trailer: '#cfd8e6',
   cab: '#2389ff',
-  machine: '#2a3d59',
+  machine: '#40434a',
   glow: '#20c8e8',
   glowBlue: '#2389ff',
   tree: ['#1c5a44', '#236b50', '#184d3b'],
@@ -562,14 +562,14 @@ export function buildSite(): SiteGeometry {
   }
 
   const truck = (x: number, z: number, dir: 'W' | 'E' | 'S', long = 8.6) => {
-    const cabColor = r() < 0.6 ? SC.cab : '#5b6f8f';
+    const cabColor = r() < 0.6 ? SC.cab : '#6a6e77';
     if (dir === 'S') {
       trucks.push(b(x, 2.05, z + long / 2, 2.5, 2.9, long, SC.trailer), b(x, 1.35, z + long + 1.1, 2.4, 2.3, 1.9, cabColor));
-      trucks.push(b(x, 0.45, z + long / 2, 2.3, 0.5, long * 0.9, '#1a2232'));
+      trucks.push(b(x, 0.45, z + long / 2, 2.3, 0.5, long * 0.9, '#1c1c1f'));
     } else {
       const sgn = dir === 'W' ? -1 : 1;
       trucks.push(b(x + (sgn * long) / 2, 2.05, z, long, 2.9, 2.5, SC.trailer), b(x + sgn * (long + 1.1), 1.35, z, 1.9, 2.3, 2.4, cabColor));
-      trucks.push(b(x + (sgn * long) / 2, 0.45, z, long * 0.9, 0.5, 2.3, '#1a2232'));
+      trucks.push(b(x + (sgn * long) / 2, 0.45, z, long * 0.9, 0.5, 2.3, '#1c1c1f'));
     }
   };
   for (const z of [1, 9, 25]) truck(-60.6, z, 'W');
@@ -578,18 +578,18 @@ export function buildSite(): SiteGeometry {
   truck(-12, 46, 'E', 8.6);
   truck(40, 46, 'W', 8.6);
   // Abgestellte Auflieger
-  for (let i = 0; i < 4; i++) trucks.push(b(-80, 2.05, -22 + i * 4.4, 8.6, 2.9, 2.5, SC.trailer), b(-80, 0.45, -22 + i * 4.4, 7.6, 0.5, 2.3, '#1a2232'));
+  for (let i = 0; i < 4; i++) trucks.push(b(-80, 2.05, -22 + i * 4.4, 8.6, 2.9, 2.5, SC.trailer), b(-80, 0.45, -22 + i * 4.4, 7.6, 0.5, 2.3, '#1c1c1f'));
 
   // Verwaltung
-  building.push(b(74, 3.6, -22, 16, 7.2, 12, '#17263d'), b(74, 7.35, -22, 16.6, 0.3, 12.6, SC.steel));
+  building.push(b(74, 3.6, -22, 16, 7.2, 12, '#1e1f22'), b(74, 7.35, -22, 16.6, 0.3, 12.6, SC.steel));
   for (let l = 0; l < 3; l++) {
-    glow.push(b(74, 1.7 + l * 2.2, -15.95, 14.4, 0.7, 0.05, '#3f6da8'), b(65.95, 1.7 + l * 2.2, -22, 0.05, 0.7, 10.4, '#3f6da8'));
+    glow.push(b(74, 1.7 + l * 2.2, -15.95, 14.4, 0.7, 0.05, '#a89f8e'), b(65.95, 1.7 + l * 2.2, -22, 0.05, 0.7, 10.4, '#a89f8e'));
   }
   // Pkw-Parkplatz
-  ground.push(b(74, 0.012, -36, 22, 0.02, 9, '#0c1626'));
+  ground.push(b(74, 0.012, -36, 22, 0.02, 9, '#131314'));
   for (let i = 0; i < 12; i++) {
     if (r() < 0.25) continue;
-    trucks.push(b(64.5 + i * 1.75, 0.5, -36 + (i % 2 ? 1.6 : -1.6), 1.2, 0.8, 2.3, pick(['#8fa0b8', '#3d5273', '#c9d4e6', '#2b6cb0'], r)));
+    trucks.push(b(64.5 + i * 1.75, 0.5, -36 + (i % 2 ? 1.6 : -1.6), 1.2, 0.8, 2.3, pick(['#9a9ea6', '#4a4d54', '#cfd2d8', '#48648c'], r)));
   }
 
   // Bäume am Rand

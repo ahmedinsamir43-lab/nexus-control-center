@@ -19,9 +19,9 @@ export function TwinScene({ showFlow, onTraceProgress }: { showFlow: boolean; on
     <>
       <color attach="background" args={['#0d0d0f']} />
       <fog attach="fog" args={['#0d0d0f', 230, 620]} />
-      <hemisphereLight args={['#bcd6ff', '#0a1322', 1.15]} />
+      <hemisphereLight args={['#e2e4ea', '#111113', 1.15]} />
       <directionalLight position={[-70, 140, 60]} intensity={2.1} color="#ffffff" />
-      <directionalLight position={[90, 60, -80]} intensity={0.7} color="#5aa9ff" />
+      <directionalLight position={[90, 60, -80]} intensity={0.7} color="#aab4c4" />
       <CameraRig />
       <Site dimmed={zoneSelected} />
       <ZoneViewsContext.Provider value={frame.zones}>

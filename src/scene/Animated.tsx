@@ -299,7 +299,7 @@ export function Agvs({ e, tint, interactive, selectedComponent, onSelect }: Unit
       g.rotation.y = Math.abs(b2[0] - a[0]) > Math.abs(b2[1] - a[1]) ? 0 : Math.PI / 2;
     });
   });
-  const body = new THREE.Color('#3b4f6e').multiplyScalar(tint);
+  const body = new THREE.Color('#4a4d55').multiplyScalar(tint);
   const load = new THREE.Color(SC.tote[0]).multiplyScalar(tint);
   return (
     <>

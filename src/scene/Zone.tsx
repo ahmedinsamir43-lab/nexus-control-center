@@ -254,7 +254,7 @@ export const Zone = memo(function Zone({ def }: { def: ZoneDef }) {
     fill.current.opacity = (status === 'critical' ? base * (0.65 + 0.35 * Math.sin(clock.elapsedTime * 3.2)) : base) * (dimmed ? 0.5 : 1);
   });
 
-  const outline = active ? C.cyan : status === 'critical' ? C.danger : status === 'warn' ? C.warn : hover ? '#7fc0ff' : '#2a66c0';
+  const outline = active ? C.cyan : status === 'critical' ? C.danger : status === 'warn' ? C.warn : hover ? '#7fc0ff' : '#737884';
   const walls = useMemo(() => {
     const items = [];
     const col = SC.steelDark;
@@ -300,18 +300,18 @@ export const Zone = memo(function Zone({ def }: { def: ZoneDef }) {
 
       {/* Gebäudehülle als Cutaway: Rahmen überall, Glas nur an den hinteren Außenwänden */}
       <lineSegments geometry={hull} position={[cx, def.height / 2, cz]} raycast={noRaycast}>
-        <lineBasicMaterial color={active ? C.cyan : '#4d7fc4'} transparent opacity={dimmed ? 0.08 : active ? 0.5 : 0.2} toneMapped={false} />
+        <lineBasicMaterial color={active ? C.cyan : '#6a6f79'} transparent opacity={dimmed ? 0.08 : active ? 0.5 : 0.2} toneMapped={false} />
       </lineSegments>
       {northOuter && (
         <mesh position={[cx, def.height / 2, z0 + 0.05]} raycast={noRaycast}>
           <planeGeometry args={[w, def.height]} />
-          <meshStandardMaterial color="#5a9cf0" transparent opacity={dimmed ? 0.04 : 0.1} roughness={0.2} metalness={0.3} side={THREE.DoubleSide} depthWrite={false} />
+          <meshStandardMaterial color="#aeb4c0" transparent opacity={dimmed ? 0.04 : 0.1} roughness={0.2} metalness={0.3} side={THREE.DoubleSide} depthWrite={false} />
         </mesh>
       )}
       {westOuter && (
         <mesh position={[x0 + 0.05, def.height / 2, cz]} rotation={[0, Math.PI / 2, 0]} raycast={noRaycast}>
           <planeGeometry args={[d, def.height]} />
-          <meshStandardMaterial color="#5a9cf0" transparent opacity={dimmed ? 0.04 : 0.1} roughness={0.2} metalness={0.3} side={THREE.DoubleSide} depthWrite={false} />
+          <meshStandardMaterial color="#aeb4c0" transparent opacity={dimmed ? 0.04 : 0.1} roughness={0.2} metalness={0.3} side={THREE.DoubleSide} depthWrite={false} />
         </mesh>
       )}
 
