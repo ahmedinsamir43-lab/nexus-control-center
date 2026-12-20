@@ -7,7 +7,7 @@ import {
   ArrowRight, ChevronRight, CircleCheck, Clock, Info, OctagonAlert, Timer, TriangleAlert, Truck, Undo2, Users,
 } from 'lucide-react';
 import { liveKpiStatus } from '../ai/analytics';
-import { BarChart, Donut, LineChart, Ring } from '../components/charts';
+import { BarChart, Donut, LineChart, Ring, Sparkline } from '../components/charts';
 import { TwinView } from '../components/twin/TwinView';
 import { Delta, Empty, Meter, Panel, PriorityBadge, Segmented, StatusDot, cx, utilColor } from '../components/ui';
 import { ZONE_BY_ID } from '../data/layout';
@@ -22,14 +22,18 @@ import { useNexus, type View } from '../store/useNexus';
 
 /* ---------- KPI-Karte ---------- */
 
-/** Eine Kennzahl der Leiste: Beschriftung, Wert und Veränderung mit Bezug. Ein Statuspunkt erscheint nur, wenn etwas zu tun ist. */
+/**
+ * Eine Kennzahl der Leiste: Beschriftung, Wert, Veränderung mit Bezug und der Verlauf der letzten Stunde.
+ * Der Verlauf ist blau, solange die Kennzahl im Soll liegt, und nimmt sonst die Statusfarbe an.
+ */
 function KpiCard({
-  label, value, delta, deltaNote, status, onClick,
+  label, value, delta, deltaNote, series, status, onClick,
 }: {
   label: string;
   value: string;
   delta: ReactNode;
   deltaNote: string;
+  series: number[];
   status: Status;
   onClick: () => void;
 }) {
@@ -45,8 +49,13 @@ function KpiCard({
           <span className="flex shrink-0 items-center gap-1.5 text-[12px]"><StatusDot status={status} pulse size={8} />{statusText}</span>
         )}
       </div>
-      <div className="value-xl mt-2">{value}</div>
-      <div className="mt-2 flex items-center gap-1.5 whitespace-nowrap">{delta}<span className="label">{deltaNote}</span></div>
+      <div className="mt-2 flex items-end gap-3">
+        <div className="min-w-0">
+          <div className="value-xl">{value}</div>
+          <div className="mt-2 flex items-center gap-1.5 whitespace-nowrap">{delta}<span className="label">{deltaNote}</span></div>
+        </div>
+        <Sparkline data={series} color={status === 'ok' ? C.primary : STATUS_COLOR[status]} height={44} className="ml-auto w-[38%] min-w-[56px] max-[1500px]:w-[32%]" />
+      </div>
     </button>
   );
 }
@@ -120,11 +129,11 @@ export default function OverviewPage() {
     <div className="scroll-y flex h-full flex-col gap-3 p-3">
       {/* KPI-Leiste */}
       <div data-tour="kpis" className="panel grid shrink-0 grid-cols-5 overflow-hidden max-[1100px]:grid-cols-3">
-        <KpiCard label="Aufträge heute" value={fmtInt(k.ordersToday)} delta={<Delta value={ordersVsPlan(sim)} />} deltaNote="ggü. Plan" status="ok" onClick={() => setView('orders')} />
-        <KpiCard label="Durchsatz Aufträge/h" value={fmtInt(k.throughput)} delta={<Delta value={d.throughput.pct} />} deltaNote="ggü. Vorstunde" status={st.throughput} onClick={() => setView('analytics')} />
-        <KpiCard label="SLA termingerecht" value={fmtPct(k.sla)} delta={<Delta value={d.sla.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" status={st.sla} onClick={() => setView('shipping')} />
-        <KpiCard label="Anlagenverfügbarkeit" value={fmtPct(k.availability)} delta={<Delta value={d.availability.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" status={st.availability} onClick={() => setView('automation')} />
-        <KpiCard label="Offene Aufträge" value={fmtInt(k.openOrders)} delta={<Delta value={d.open.pct} goodWhen="down" />} deltaNote="ggü. Vorstunde" status={st.open} onClick={() => setView('orders')} />
+        <KpiCard label="Aufträge heute" value={fmtInt(k.ordersToday)} delta={<Delta value={ordersVsPlan(sim)} />} deltaNote="ggü. Plan" series={d.intake} status="ok" onClick={() => setView('orders')} />
+        <KpiCard label="Durchsatz Aufträge/h" value={fmtInt(k.throughput)} delta={<Delta value={d.throughput.pct} />} deltaNote="ggü. Vorstunde" series={d.sThroughput} status={st.throughput} onClick={() => setView('analytics')} />
+        <KpiCard label="SLA termingerecht" value={fmtPct(k.sla)} delta={<Delta value={d.sla.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" series={d.sSla} status={st.sla} onClick={() => setView('shipping')} />
+        <KpiCard label="Anlagenverfügbarkeit" value={fmtPct(k.availability)} delta={<Delta value={d.availability.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" series={d.sAvail} status={st.availability} onClick={() => setView('automation')} />
+        <KpiCard label="Offene Aufträge" value={fmtInt(k.openOrders)} delta={<Delta value={d.open.pct} goodWhen="down" />} deltaNote="ggü. Vorstunde" series={d.sOpen} status={st.open} onClick={() => setView('orders')} />
       </div>
 
       {/* 3D-Lager + rechte Spalte */}

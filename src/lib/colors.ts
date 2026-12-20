@@ -2,8 +2,8 @@ import type { FlowClass, FlowState, Priority, Status } from '../domain/types';
 
 /** Farbtokens als Hex – für SVG-Diagramme und die 3D-Szene (CSS-Variablen gehen dort nicht). */
 export const C = {
-  bg: '#141415', bg2: '#0f0f10', card: '#19191b', raise: '#232325',
-  line: 'rgba(237,237,237,0.08)', grid: 'rgba(237,237,237,0.07)', axis: 'rgba(237,237,237,0.2)',
+  bg: '#141415', bg2: '#0f0f10', card: '#1e1d1d', raise: '#2a2928',
+  line: 'rgba(237,237,237,0.1)', grid: 'rgba(237,237,237,0.11)', axis: 'rgba(237,237,237,0.28)',
   primary: '#2389ff', cyan: '#20c8e8', ok: '#4cc38a', warn: '#e5a23d', danger: '#e5484d', maint: '#8a94a6',
   ink: '#ededed', mute: '#b4b4b8', dim: '#9a9aa0',
 };

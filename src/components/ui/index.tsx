@@ -177,8 +177,8 @@ export function Meter({
   );
 }
 
-/** Farbe einer Auslastung: bis 90 % neutral, darüber orange, ab 97 % rot – Farbe trägt nur die Ausnahme. */
-export const utilColor = (u: number) => (u >= 0.97 ? C.danger : u >= 0.9 ? C.warn : '#9a9aa0');
+/** Farbe einer Auslastung: bis 90 % blau, darüber orange, ab 97 % rot. */
+export const utilColor = (u: number) => (u >= 0.97 ? C.danger : u >= 0.9 ? C.warn : C.primary);
 
 /* ---------- Bedienelemente ---------- */
 
