@@ -4,9 +4,10 @@ import { advance, createInitialState, mutate } from '../sim/engine';
 import { createIncident } from '../sim/incidents';
 import { staffingAdvice } from './analytics';
 import {
-  RemoteProvider, RuleBasedProvider, SUGGESTED_QUESTIONS, answerQuestion, buildContext, createAssistant, detectIntent, detectZone,
-  greeting, normalize, parseAnswer,
+  LocalModelProvider, RemoteProvider, RuleBasedProvider, SUGGESTED_QUESTIONS, answerQuestion, buildContext, contextText, createAssistant,
+  detectIntent, detectZone, greeting, hostOf, listLocalModels, normalize, parseAnswer,
 } from './assistant';
+import { DEFAULT_SETTINGS, localConfig, parseSettings } from './assistantSettings';
 
 const s0 = createInitialState(new Date(2026, 11, 8, 14, 37).getTime());
 const rules = new RuleBasedProvider();
@@ -191,5 +192,100 @@ describe('Remote-Provider und Fabrik', () => {
     expect(parseAnswer(null, s0)).toBeNull();
     expect(parseAnswer({ text: '' }, s0)).toBeNull();
     expect(parseAnswer({ text: 'ok' }, s0)).toMatchObject({ text: 'ok', evidence: [] });
+  });
+});
+
+describe('Lokales KI-Modell', () => {
+  const base = 'http://localhost:11434/v1/';
+  const completion = (content: unknown) => new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] }), { status: 200 });
+
+  it('wählt den Provider nur mit Adresse und Modell', () => {
+    expect(createAssistant({ local: { baseUrl: base, model: 'llama3.1' } })).toBeInstanceOf(LocalModelProvider);
+    expect(createAssistant({ local: { baseUrl: base, model: ' ' } })).toBeInstanceOf(RuleBasedProvider);
+    expect(createAssistant({ local: null })).toBeInstanceOf(RuleBasedProvider);
+    expect(hostOf(base)).toBe('localhost:11434');
+  });
+
+  it('schickt Lagebild, Auswertung und Frage an /chat/completions und übernimmt den Text des Modells', async () => {
+    let seen: { url: string; init: RequestInit } | null = null;
+    const fetchImpl = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      seen = { url: String(url), init: init ?? {} };
+      return completion('<think>Ich prüfe die Bereiche.</think>\nDer Engpass liegt in der Kommissionierung.');
+    }) as typeof fetch;
+    const provider = new LocalModelProvider({ baseUrl: base, model: 'llama3.1', fetchImpl });
+    const rule = answerQuestion(SUGGESTED_QUESTIONS[1], s0);
+    const a = await provider.ask(SUGGESTED_QUESTIONS[1], s0);
+    expect(a.text).toBe('Der Engpass liegt in der Kommissionierung.');
+    expect(a.intent).toBe('engpass:lokal');
+    expect(a.evidence.slice(0, rule.evidence.length)).toEqual(rule.evidence);
+    expect(a.evidence.at(-1)).toEqual({ label: 'Antworttext', value: 'Lokales KI-Modell llama3.1 (localhost:11434)' });
+    expect(a.actions).toEqual(rule.actions);
+    expect(seen!.url).toBe('http://localhost:11434/v1/chat/completions');
+    const body = JSON.parse(String(seen!.init.body));
+    expect(body.model).toBe('llama3.1');
+    expect(body.stream).toBe(false);
+    expect(body.messages.map((m: { role: string }) => m.role)).toEqual(['system', 'user']);
+    expect(body.messages[1].content).toContain(`Frage: ${SUGGESTED_QUESTIONS[1]}`);
+    expect(body.messages[1].content).toContain('Auswertung des Leitstands zur Frage:');
+    expect(body.messages[1].content).toContain(rule.text);
+  });
+
+  it('gibt bei einer freien Frage nur das Lagebild mit und keine Aktionen zurück', async () => {
+    let content = '';
+    const fetchImpl = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      content = JSON.parse(String(init?.body)).messages[1].content;
+      return completion('Dazu liegen im Lagebild keine Angaben vor.');
+    }) as typeof fetch;
+    const a = await new LocalModelProvider({ baseUrl: base, model: 'm', fetchImpl }).ask('Was meinst du dazu ganz allgemein?', s0);
+    expect(a.intent).toBe('unbekannt:lokal');
+    expect(a.actions).toBeUndefined();
+    expect(content).not.toContain('Auswertung des Leitstands zur Frage:');
+    expect(content).toContain('Kennzahlen: Durchsatz');
+  });
+
+  it('fasst das Lagebild als kurzen Text mit einer Zeile je Bereich', () => {
+    const text = contextText(buildContext(s0));
+    expect(text).toContain('- Kommissionierung:');
+    expect(text.split('\n').filter((l) => l.startsWith('- ')).length).toBeGreaterThanOrEqual(10);
+    expect(text.length).toBeLessThan(4500);
+  });
+
+  it('fällt bei Fehlern auf den regelbasierten Provider zurück und sagt das', async () => {
+    const failing = [
+      (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch,
+      (async () => new Response('kaputt', { status: 404 })) as unknown as typeof fetch,
+      (async () => completion('   ')) as unknown as typeof fetch,
+      (async () => new Response(JSON.stringify({ choices: [] }), { status: 200 })) as unknown as typeof fetch,
+    ];
+    for (const fetchImpl of failing) {
+      const a = await new LocalModelProvider({ baseUrl: base, model: 'm', fetchImpl }).ask(SUGGESTED_QUESTIONS[1], s0);
+      expect(a.text).toContain('Das lokale KI-Modell ist nicht erreichbar');
+      expect(a.text).toContain(answerQuestion(SUGGESTED_QUESTIONS[1], s0).text);
+      expect(a.intent).toBe('engpass:rueckfall');
+    }
+    const offline = await new LocalModelProvider({ baseUrl: base, model: 'm', fetchImpl: failing[0] }).ask(SUGGESTED_QUESTIONS[1], s0);
+    expect(offline.text).toContain('keine Verbindung zur eingestellten Adresse');
+  });
+
+  it('liest die Modelle des Servers und meldet Fehler verständlich', async () => {
+    let url = '';
+    const ok = (async (u: RequestInfo | URL) => {
+      url = String(u);
+      return new Response(JSON.stringify({ object: 'list', data: [{ id: 'llama3.1' }, { id: 'qwen2.5' }, { name: 'ohne id' }] }), { status: 200 });
+    }) as typeof fetch;
+    expect(await listLocalModels(base, { fetchImpl: ok })).toEqual(['llama3.1', 'qwen2.5']);
+    expect(url).toBe('http://localhost:11434/v1/models');
+    await expect(listLocalModels(base, { fetchImpl: (async () => new Response('', { status: 403 })) as unknown as typeof fetch })).rejects.toThrow('HTTP 403');
+    await expect(listLocalModels(base, { fetchImpl: (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch })).rejects.toThrow('keine Verbindung');
+  });
+
+  it('prüft gespeicherte Einstellungen', () => {
+    expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
+    expect(parseSettings('kein json')).toEqual(DEFAULT_SETTINGS);
+    expect(parseSettings(JSON.stringify({ mode: 'local', baseUrl: 'http://localhost:1234/v1', model: '' })).mode).toBe('rules');
+    const s = parseSettings(JSON.stringify({ mode: 'local', baseUrl: ' http://localhost:1234/v1 ', model: 'qwen2.5' }));
+    expect(s).toEqual({ mode: 'local', baseUrl: 'http://localhost:1234/v1', model: 'qwen2.5' });
+    expect(localConfig(s)).toEqual({ baseUrl: 'http://localhost:1234/v1', model: 'qwen2.5' });
+    expect(localConfig(DEFAULT_SETTINGS)).toBeNull();
   });
 });

@@ -40,7 +40,7 @@ Manuell starten lässt sich der Workflow unter **Actions → Deploy auf GitHub P
 | Störungen `#stoerungen` | Liste mit Filtern, Detail (ID, Anlage, Bereich, Zeit, Priorität, Status, Auswirkungen, Protokoll), Aktionen Übernehmen / Eskalieren / Beheben, 3D-Fokus auf die Anlage, Wirkungskette |
 | Schicht & Kapazität `#schicht` | Besetzung je Bereich, Personal umsetzen mit Kapazitätsvorschau, überlastete Bereiche, Produktivität, Schichtverlauf |
 | Schichtberichte `#schichtbericht` | Automatisch zum Schichtende erstellte Berichte mit Kennzahlen Soll/Ist, Gesamtbewertung, Verlauf, Störungen, Versand, Personal, Übergabe; Archiv und Schichtvergleich |
-| Analytics & KI `#analytics` | Regelbasierter Assistent, Handlungsempfehlungen mit Datengrundlage, Engpassprognose, Plan-Ist, Anomalien, Trends |
+| Analytics & KI `#analytics` | Assistent (regelbasiert oder mit lokalem KI-Modell), Handlungsempfehlungen mit Datengrundlage, Engpassprognose, Plan-Ist, Anomalien, Trends |
 
 Im Kopfbereich lässt sich die Simulation pausieren und auf 10× oder 60× beschleunigen.
 
@@ -72,6 +72,17 @@ Stunden vorsimuliert, damit Trends und Rückblicke sofort Daten haben.
 der Schicht automatisch einen Bericht (`shiftReport(sim, { endedAt })`) und legt ihn im Archiv ab (7 Tage).
 Beim Start werden die zwei vorangegangenen Schichten in einem eigenen Lauf simuliert und archiviert. Zielwerte
 der Kennzahlen stehen zentral in `KPI_TARGETS` (`src/ai/analytics.ts`).
+
+**Assistent und lokales KI-Modell:** Ohne Einstellung antwortet ein Regelwerk aus den Analysefunktionen. Unter
+Analytics & KI lässt sich über „Anbinden“ ein lokales KI-Modell wählen. Die App spricht dafür die OpenAI-kompatible
+Schnittstelle (`GET {Adresse}/models`, `POST {Adresse}/chat/completions`), die unter anderem Ollama
+(`http://localhost:11434/v1`), LM Studio (`http://localhost:1234/v1`), llama.cpp und vLLM anbieten. Die Frage läuft
+zuerst durch das Regelwerk; dessen Auswertung geht zusammen mit einem kurzen Lagebild an das Modell. Das Modell
+formuliert nur den Antworttext, Belege und Aktionen stammen weiter aus der Auswertung. Anfragen gehen ausschließlich
+an die eingestellte Adresse; ist sie nicht erreichbar, antwortet das Regelwerk und sagt das. Der Modell-Server muss
+Anfragen der Seite zulassen (CORS), bei Ollama zum Beispiel mit
+`OLLAMA_ORIGINS=https://ahmedinsamir43-lab.github.io ollama serve`. Adresse und Modellname liegen im Browser
+(`localStorage`), Schlüssel werden nicht gespeichert.
 
 **3D:** Geometrie wird prozedural aus Quadern erzeugt und je Anlage als `InstancedMesh` gezeichnet. Unsichtbare
 Trefferkörper übernehmen das Raycasting. Labels sind DOM-Elemente, die pro Frame der projizierten 3D-Position folgen.

@@ -1,12 +1,18 @@
 /**
- * NEXUS Assistent: Schnittstelle, regelbasierter Provider und vorbereiteter Remote-Provider.
+ * NEXUS Assistent: Schnittstelle, regelbasierter Provider, lokales KI-Modell und Remote-Provider.
  *
  * Der regelbasierte Provider erkennt die Absicht einer Frage über deutsche Schlüsselwörter und
  * antwortet ausschließlich aus den Analysefunktionen (`analytics.ts`) auf dem aktuellen
  * Simulationszustand (DEMO-Daten). Er versteht keine freie Sprache wie ein KI-Modell.
  *
- * Der Remote-Provider ist die vorbereitete Anbindung eines echten KI-Modells. In der App ist
- * kein Endpoint konfiguriert – `createAssistant()` liefert deshalb den regelbasierten Provider.
+ * Der Provider für ein lokales KI-Modell spricht die OpenAI-kompatible Schnittstelle, die Ollama,
+ * LM Studio, llama.cpp und vLLM anbieten. Das Modell formuliert die Antwort in freier Sprache;
+ * Zahlen, Belege und Aktionen kommen weiterhin aus der Auswertung des Leitstands. Anfragen gehen
+ * nur an die eingestellte Adresse. Ist das Modell nicht erreichbar, antwortet der regelbasierte
+ * Provider und sagt das.
+ *
+ * Der Remote-Provider ist die vorbereitete Anbindung über einen eigenen Dienst. Ohne Einstellung
+ * liefert `createAssistant()` den regelbasierten Provider.
  */
 import { ASSET_BY_ID, ZONES, ZONE_BY_ID, ZONE_IDS } from '../data/layout';
 import { STATUS_LABEL, activeIncidents, readyParcels, staffTotals, systemStatus, tourViews } from '../domain/selectors';
@@ -749,7 +755,174 @@ export class RemoteProvider implements AssistantProvider {
   }
 }
 
-/** Fabrik: ohne Endpoint der regelbasierte Provider, mit Endpoint der Remote-Provider. */
-export function createAssistant(config?: { endpoint?: string; headers?: Record<string, string> }): AssistantProvider {
+/* ---------------------------------------------------------------- */
+/* Lokales KI-Modell (OpenAI-kompatible Schnittstelle)               */
+/* ---------------------------------------------------------------- */
+
+export interface LocalModelConfig {
+  /** Basisadresse des Modell-Servers, z. B. http://localhost:11434/v1 (Ollama) oder http://localhost:1234/v1 (LM Studio). */
+  baseUrl: string;
+  /** Name des Modells auf dem Server, z. B. „llama3.1“. */
+  model: string;
+}
+
+export const LOCAL_MODEL_DEFAULT_URL = 'http://localhost:11434/v1';
+
+const trimUrl = (url: string): string => url.trim().replace(/\/+$/, '');
+
+/** Kurzform der Adresse für die Anzeige („localhost:11434“). */
+export function hostOf(baseUrl: string): string {
+  try { return new URL(trimUrl(baseUrl)).host; } catch { return trimUrl(baseUrl); }
+}
+
+/** Fehlertext für die Oberfläche; Browser melden eine fehlende Verbindung als TypeError ohne Ursache. */
+function failureReason(err: unknown): string {
+  if (!(err instanceof Error)) return 'unbekannter Fehler';
+  if (err.name === 'AbortError') return 'Zeitüberschreitung';
+  if (err.name === 'TypeError') return 'keine Verbindung zur eingestellten Adresse';
+  return err.message;
+}
+
+/**
+ * Lagebild als kurzer Text. Lokale Modelle haben oft ein kleines Kontextfenster, deshalb geht
+ * nicht das ganze JSON an das Modell, sondern eine Zeile je Bereich, Störung und Tour.
+ */
+export function contextText(ctx: AssistantContext): string {
+  const k = ctx.kpis;
+  const lines = [
+    `Kennzahlen: Durchsatz ${fmtInt(k.throughput)} Aufträge/h (Plan ${fmtInt(k.planThroughput)}), Termintreue ${fmtPct(k.sla, 1)}, `
+      + `Anlagenverfügbarkeit ${fmtPct(k.availability, 1)}, offene Aufträge ${fmtInt(k.openOrders)}, Aufträge heute ${fmtInt(k.ordersToday)}, `
+      + `Durchlaufzeit ${fmtInt(k.leadTimeMin)} min, Versandrückstand ${fmtInt(k.shipBacklog)}.`,
+    'Bereiche (Status, Auslastung, Durchsatz von Kapazität, Rückstau, Personal Ist/Plan):',
+    ...ctx.zones.map((z) => `- ${z.name}: ${z.status}, ${fmtPct(z.utilizationPct, 0)}, ${fmtInt(z.throughput)} von ${fmtInt(z.capacity)} ${z.unit}, `
+      + `Rückstau ${fmtInt(z.backlog)}, Personal ${z.staffActual}/${z.staffPlan}`),
+    ctx.incidents.length ? 'Aktive Störungen:' : 'Aktive Störungen: keine.',
+    ...ctx.incidents.map((i) => `- ${i.asset} (${i.zone}): ${i.title}, Priorität ${i.priority}, ${i.status}, Kapazität −${i.impactPct} %, `
+      + `${fmtInt(i.affectedOrders)} Aufträge betroffen, voraussichtlich behoben in ${i.etaMin} min${i.planned ? ', geplant' : ''}`),
+    ctx.tours.length ? 'Offene Touren (Cut-off, bereitgestellt von geplant, Lücke):' : 'Offene Touren: keine.',
+    ...ctx.tours.map((t) => `- ${t.name}: ${t.cutoff} Uhr, noch ${t.minutesLeft} min, ${fmtInt(t.staged)} von ${fmtInt(t.planned)}, Lücke ${fmtInt(t.gap)}`),
+    `Engpass: ${ctx.bottleneck.zone}, Anlage ${ctx.bottleneck.asset}, Auslastung ${fmtPct(ctx.bottleneck.utilizationPct, 0)}, Wartezeit ${fmt1(ctx.bottleneck.waitMin)} min.`,
+    `Prognose für ${ctx.forecast.horizonMin} min: höchste Auslastung ${ctx.forecast.worstZone} mit ${fmtPct(ctx.forecast.peakUtilizationPct, 0)} um ${ctx.forecast.peakAt} Uhr; `
+      + `am Ende Durchsatz ${fmtInt(ctx.forecast.endThroughput)} Aufträge/h, offene Aufträge ${fmtInt(ctx.forecast.endOpenOrders)}.`,
+    ...(ctx.recommendations.length ? ['Empfehlungen des Leitstands:', ...ctx.recommendations.slice(0, 4).map((r) => `- ${r.title}: ${r.reason}`)] : []),
+  ];
+  return lines.join('\n');
+}
+
+export const LOCAL_SYSTEM_PROMPT = [
+  'Du bist der Assistent eines Leitstands in einem Distributionszentrum.',
+  'Antworte auf Deutsch, sachlich und in höchstens fünf Sätzen, ohne Aufzählungszeichen und ohne Formatierung.',
+  'Nutze ausschließlich die Zahlen aus dem Lagebild und aus der Auswertung des Leitstands. Erfinde keine Werte.',
+  'Reichen die Angaben für die Frage nicht aus, sage das in einem Satz.',
+  'Alle Daten sind Demo-Daten einer Simulation.',
+].join(' ');
+
+/** Entfernt Denkabschnitte, die manche Modelle vor der Antwort ausgeben. */
+const cleanModelText = (text: string): string => text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+
+export interface LocalModelOptions extends LocalModelConfig {
+  /** Zeitlimit in Millisekunden (Standard 60 s, lokale Modelle antworten langsamer). */
+  timeoutMs?: number;
+  /** Austauschbar für Tests. */
+  fetchImpl?: typeof fetch;
+}
+
+/** Fragt die Modelle des Servers ab (GET {baseUrl}/models); dient zugleich als Verbindungstest. */
+export async function listLocalModels(baseUrl: string, options: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}): Promise<string[]> {
+  const doFetch = options.fetchImpl ?? globalThis.fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 8_000);
+  try {
+    const res = await doFetch(`${trimUrl(baseUrl)}/models`, { headers: { Accept: 'application/json' }, signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json: unknown = await res.json();
+    const data = isRecord(json) && Array.isArray(json.data) ? json.data : null;
+    if (!data) throw new Error('Antwort entspricht nicht dem erwarteten Format');
+    return data.flatMap((m) => (isRecord(m) && typeof m.id === 'string' ? [m.id] : []));
+  } catch (err) {
+    throw new Error(failureReason(err));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Lokales KI-Modell über die OpenAI-kompatible Schnittstelle.
+ *
+ * Anfrage  POST {baseUrl}/chat/completions
+ *          Body { model, messages: [system, user], temperature, max_tokens, stream: false }
+ * Antwort  200, JSON mit choices[0].message.content
+ *
+ * Die Frage läuft zuerst durch die Auswertung des Leitstands. Deren Ergebnis geht zusammen mit dem
+ * Lagebild an das Modell; Belege und Aktionen der Antwort stammen aus der Auswertung, nur der Text
+ * kommt vom Modell.
+ */
+export class LocalModelProvider implements AssistantProvider {
+  readonly id = 'local';
+  readonly label: string;
+  private readonly baseUrl: string;
+
+  constructor(private readonly options: LocalModelOptions) {
+    this.baseUrl = trimUrl(options.baseUrl);
+    this.label = `Lokales KI-Modell · ${options.model}`;
+  }
+
+  async ask(question: string, sim: SimState): Promise<AssistantAnswer> {
+    const { model, timeoutMs = 60_000 } = this.options;
+    const doFetch = this.options.fetchImpl ?? globalThis.fetch;
+    const local = answerQuestion(question, sim);
+    const known = local.intent !== 'unbekannt' && local.intent !== 'hilfe';
+    const ctx = buildContext(sim);
+    const prompt = [
+      `Lagebild, Stand ${fmtTime(sim.now)} Uhr:`,
+      contextText(ctx),
+      ...(known ? ['', 'Auswertung des Leitstands zur Frage:', local.text, ...(local.bullets ?? []).map((b) => `- ${b}`)] : []),
+      '',
+      `Frage: ${question}`,
+    ].join('\n');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      if (typeof doFetch !== 'function') throw new Error('fetch ist in dieser Umgebung nicht verfügbar');
+      const res = await doFetch(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          model, stream: false, temperature: 0.2, max_tokens: 500,
+          messages: [{ role: 'system', content: LOCAL_SYSTEM_PROMPT }, { role: 'user', content: prompt }],
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json: unknown = await res.json();
+      const choice = isRecord(json) && Array.isArray(json.choices) ? json.choices[0] : null;
+      const content = isRecord(choice) && isRecord(choice.message) ? choice.message.content : null;
+      const text = typeof content === 'string' ? cleanModelText(content) : '';
+      if (!text) throw new Error('Antwort entspricht nicht dem erwarteten Format');
+      return {
+        text,
+        evidence: [...local.evidence, { label: 'Antworttext', value: `Lokales KI-Modell ${model} (${hostOf(this.baseUrl)})` }],
+        actions: known ? local.actions : undefined,
+        intent: `${local.intent}:lokal`,
+      };
+    } catch (err) {
+      return {
+        ...local,
+        text: `Das lokale KI-Modell ist nicht erreichbar (${failureReason(err)}). Antwort des regelbasierten Assistenten: ${local.text}`,
+        evidence: [...local.evidence, { label: 'Quelle', value: 'Regelbasierter Assistent (Rückfall)' }],
+        intent: `${local.intent}:rueckfall`,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Fabrik: mit lokalem Modell der Provider dafür, mit Endpoint der Remote-Provider,
+ * sonst der regelbasierte Provider.
+ */
+export function createAssistant(config?: { endpoint?: string; headers?: Record<string, string>; local?: LocalModelConfig | null }): AssistantProvider {
+  if (config?.local?.baseUrl.trim() && config.local.model.trim()) return new LocalModelProvider({ baseUrl: config.local.baseUrl, model: config.local.model.trim() });
   return config?.endpoint ? new RemoteProvider({ endpoint: config.endpoint, headers: config.headers }) : new RuleBasedProvider();
 }

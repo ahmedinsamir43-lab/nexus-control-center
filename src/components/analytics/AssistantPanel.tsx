@@ -1,15 +1,17 @@
 /**
  * NEXUS Assistent: Chatverlauf, Vorschlagsfragen und Eingabe.
- * Antworten kommen vom regelbasierten Provider (kein Endpoint konfiguriert) und tragen
- * ihre Datengrundlage sowie ausführbare Aktionen.
+ * Antworten kommen vom regelbasierten Provider oder, wenn eingestellt, von einem lokalen
+ * KI-Modell. Sie tragen in beiden Fällen ihre Datengrundlage sowie ausführbare Aktionen.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Bot, Check, Info, RotateCcw, Send, TriangleAlert } from 'lucide-react';
-import { SUGGESTED_QUESTIONS, createAssistant, greeting, type AssistantAnswer } from '../../ai/assistant';
+import { Bot, Check, Cpu, Info, RotateCcw, Send, TriangleAlert } from 'lucide-react';
+import { SUGGESTED_QUESTIONS, createAssistant, greeting, hostOf, type AssistantAnswer } from '../../ai/assistant';
+import { loadSettings, localConfig, saveSettings, type AssistantSettings } from '../../ai/assistantSettings';
 import type { RecommendationAction } from '../../ai/analytics';
 import { fmtTime } from '../../lib/format';
 import { useNexus } from '../../store/useNexus';
 import { Panel, cx } from '../ui';
+import { AssistantSettingsForm } from './AssistantSettingsForm';
 import { DataBasis, useRunAction } from './shared';
 
 type ChatMessage = { id: number; t: number } & (
@@ -37,7 +39,10 @@ const freshChat = (): ChatState => {
 };
 
 export function AssistantPanel({ className }: { className?: string }) {
-  const provider = useMemo(() => createAssistant(), []);
+  const [settings, setSettings] = useState<AssistantSettings>(loadSettings);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const local = localConfig(settings);
+  const provider = useMemo(() => createAssistant({ local: localConfig(settings) }), [settings]);
   const runAction = useRunAction();
   const [chat, setChat] = useState<ChatState>(() => chatMemory ?? freshChat());
   const [input, setInput] = useState('');
@@ -81,6 +86,20 @@ export function AssistantPanel({ className }: { className?: string }) {
     }
   }, [pending, provider, push]);
 
+  const applySettings = (next: AssistantSettings) => {
+    const changed = next.mode !== settings.mode || next.baseUrl !== settings.baseUrl || next.model !== settings.model;
+    saveSettings(next);
+    setSettings(next);
+    setSettingsOpen(false);
+    if (!changed) return;
+    push((id, t) => ({
+      id, t, role: 'note', ok: true,
+      text: next.mode === 'local'
+        ? `Lokales KI-Modell ${next.model} auf ${hostOf(next.baseUrl)} formuliert ab jetzt die Antworten. Zahlen und Belege kommen weiter aus der Auswertung des Leitstands.`
+        : 'Das Regelwerk des Leitstands beantwortet ab jetzt die Fragen.',
+    }));
+  };
+
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     void ask(input);
@@ -101,15 +120,38 @@ export function AssistantPanel({ className }: { className?: string }) {
       className={className}
       bodyClassName="flex flex-col gap-2.5"
       action={
-        <button type="button" className="icon-btn" title="Verlauf leeren" aria-label="Verlauf leeren" onClick={() => setChat(freshChat())}>
-          <RotateCcw className="size-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className={cx('icon-btn', settingsOpen && 'text-ink')}
+            title="KI-Modell einstellen"
+            aria-label="KI-Modell einstellen"
+            aria-expanded={settingsOpen}
+            onClick={() => setSettingsOpen((o) => !o)}
+          >
+            <Cpu className="size-4" />
+          </button>
+          <button type="button" className="icon-btn" title="Verlauf leeren" aria-label="Verlauf leeren" onClick={() => setChat(freshChat())}>
+            <RotateCcw className="size-4" />
+          </button>
+        </div>
       }
     >
       <p className="flex shrink-0 items-start gap-2 rounded-lg border border-line bg-bg2/60 px-2.5 py-1.5 text-[12.5px] leading-snug text-mute">
         <Info className="mt-px size-3.5 shrink-0" aria-hidden />
-        Regelbasierter Assistent auf Demo-Daten – Schnittstelle für ein KI-Modell ist vorbereitet
+        <span className="min-w-0 flex-1">
+          {local
+            ? `Lokales KI-Modell ${local.model} auf ${hostOf(local.baseUrl)}. Zahlen und Belege stammen aus der Auswertung des Leitstands (Demo-Daten).`
+            : 'Regelbasierter Assistent auf Demo-Daten. Ein lokales KI-Modell lässt sich anbinden.'}
+        </span>
+        {!settingsOpen && (
+          <button type="button" className="shrink-0 text-ink underline decoration-line2 underline-offset-2 hover:decoration-ink" onClick={() => setSettingsOpen(true)}>
+            {local ? 'Ändern' : 'Anbinden'}
+          </button>
+        )}
       </p>
+
+      {settingsOpen && <AssistantSettingsForm settings={settings} onApply={applySettings} onClose={() => setSettingsOpen(false)} />}
 
       <div ref={scroller} className="scroll-y -mr-2 flex-1 space-y-3.5 pr-2" role="log" aria-live="polite" aria-label="Gesprächsverlauf">
         {chat.messages.map((m) => {
@@ -173,7 +215,7 @@ export function AssistantPanel({ className }: { className?: string }) {
             </article>
           );
         })}
-        {pending && <p className="label pl-9">Auswertung läuft …</p>}
+        {pending && <p className="label pl-9">{local ? 'Modell antwortet …' : 'Auswertung läuft …'}</p>}
       </div>
 
       <div className="shrink-0 space-y-2 border-t border-line pt-2.5">
