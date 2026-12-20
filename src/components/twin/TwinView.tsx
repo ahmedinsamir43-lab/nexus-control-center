@@ -124,7 +124,7 @@ export function TwinView({ toolbar = 'full', showFlow, breadcrumb = true, title,
   return (
     <div
       ref={rootRef}
-      className={cx('relative min-h-0 overflow-hidden rounded-[14px] border border-line bg-[#060b15]', maximized && 'fixed inset-0 z-50 rounded-none', className)}
+      className={cx('relative min-h-0 overflow-hidden rounded-[12px] border border-line bg-[#0d0d0f]', maximized && 'fixed inset-0 z-50 rounded-none', className)}
       onContextMenu={(e) => e.preventDefault()}
     >
       <SceneBoundary>

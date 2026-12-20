@@ -244,7 +244,7 @@ export function FlowBoard({ sim, views, live, time, filters, route, routeAt, sel
       role="dialog"
       aria-modal="true"
       aria-label="Großes Flussbild: Hauptprozess und Retourenprozess"
-      className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#081120] p-2"
+      className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-bg p-2"
     >
       {/* Kopfzeile */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line px-4 py-2">
@@ -432,7 +432,7 @@ function ZoneCard({
       className={cx('absolute flex flex-col rounded-[12px] border bg-card text-left transition-[opacity,box-shadow] hover:brightness-110', dim && 'opacity-45')}
       style={{
         left: POS[zone].x, top: POS[zone].y, width: CW, height: CH, padding: '8px 12px 9px 16px',
-        borderColor: selected ? C.cyan : bottleneck || current ? C.primary : 'rgba(126,160,214,0.22)',
+        borderColor: selected ? C.cyan : bottleneck || current ? C.primary : 'rgba(237,237,237,0.132)',
         borderWidth: selected || bottleneck || current ? 2 : 1,
         boxShadow: selected ? `0 0 0 4px ${C.cyan}33` : current ? `0 0 0 5px ${C.primary}40` : '0 6px 18px rgba(0,0,0,0.3)',
       }}
@@ -471,7 +471,7 @@ function ExitCard({ y, title, sub, rate, cutoff, dim }: { y: number; title: stri
   return (
     <div
       className={cx('absolute flex flex-col justify-center rounded-[10px] border border-dashed bg-[rgb(17_30_49_/_0.55)] px-3', dim && 'opacity-45')}
-      style={{ left: COL[3], top: y, width: CW, height: EXIT_H, borderColor: 'rgba(126,160,214,0.35)' }}
+      style={{ left: COL[3], top: y, width: CW, height: EXIT_H, borderColor: 'rgba(237,237,237,0.21)' }}
     >
       <span className="flex items-baseline justify-between gap-2 leading-tight">
         <span className="text-[14.5px] font-semibold">{title}</span>

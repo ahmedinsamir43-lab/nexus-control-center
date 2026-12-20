@@ -58,7 +58,7 @@ function Field({ label, children, className }: { label: string; children: ReactN
 /** Auswirkungskachel: auf schmalen Spalten als Zeile (Text links, Wert rechts), sonst als Kachel. */
 function Impact({ label, value, sub }: { label: string; value: ReactNode; sub: ReactNode }) {
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg border border-line bg-[rgb(9_17_30_/_0.5)] px-3 py-2 2xl:block">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg border border-line bg-[rgb(15_15_16_/_0.5)] px-3 py-2 2xl:block">
       <div className="label truncate">{label}</div>
       <div className="tnum row-span-2 whitespace-nowrap text-[18px] font-semibold leading-tight 2xl:mt-0.5">{value}</div>
       <div className="label truncate 2xl:mt-0.5">{sub}</div>
@@ -209,7 +209,7 @@ export default function IncidentsPage() {
                           onClick={() => selectIncident(i.id)}
                           className={cx(
                             'block w-full rounded-lg border px-2.5 py-2 text-left transition-colors',
-                            selected ? 'border-primary bg-[rgb(35_137_255_/_0.12)]' : 'border-line hover:border-line2 hover:bg-[rgb(126_160_214_/_0.06)]',
+                            selected ? 'border-primary bg-[rgb(35_137_255_/_0.12)]' : 'border-line hover:border-line2 hover:bg-[rgb(237_237_237_/_0.036)]',
                             resolved && !selected && 'opacity-75',
                           )}
                         >

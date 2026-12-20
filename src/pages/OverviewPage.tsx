@@ -4,10 +4,10 @@
  */
 import { useMemo, useState, type ReactNode } from 'react';
 import {
-  ArrowRight, ChevronRight, CircleCheck, ClipboardList, Clock, Cog, Gauge, Info, OctagonAlert, Timer, TriangleAlert, Truck, Undo2, Users,
+  ArrowRight, ChevronRight, CircleCheck, Clock, Info, OctagonAlert, Timer, TriangleAlert, Truck, Undo2, Users,
 } from 'lucide-react';
 import { liveKpiStatus } from '../ai/analytics';
-import { BarChart, Donut, LineChart, Ring, Sparkline } from '../components/charts';
+import { BarChart, Donut, LineChart, Ring } from '../components/charts';
 import { TwinView } from '../components/twin/TwinView';
 import { Delta, Empty, Meter, Panel, PriorityBadge, Segmented, StatusDot, cx, utilColor } from '../components/ui';
 import { ZONE_BY_ID } from '../data/layout';
@@ -22,35 +22,31 @@ import { useNexus, type View } from '../store/useNexus';
 
 /* ---------- KPI-Karte ---------- */
 
+/** Eine Kennzahl der Leiste: Beschriftung, Wert und Veränderung mit Bezug. Ein Statuspunkt erscheint nur, wenn etwas zu tun ist. */
 function KpiCard({
-  icon, label, value, delta, deltaNote, series, status, onClick,
+  label, value, delta, deltaNote, status, onClick,
 }: {
-  icon: ReactNode;
   label: string;
   value: string;
   delta: ReactNode;
   deltaNote: string;
-  series: number[];
   status: Status;
   onClick: () => void;
 }) {
   const statusText = status === 'ok' ? 'im Soll' : status === 'warn' ? 'beobachten' : 'kritisch';
   return (
-    <button type="button" onClick={onClick} className="panel group flex min-w-0 flex-col px-4 py-3 text-left transition-colors hover:border-line2 max-[1500px]:px-3 max-[1500px]:py-2.5" title={`${label} – Details öffnen`}>
-      <div className="flex items-center gap-2 text-[15px] font-medium max-[1500px]:text-[13.5px]">
-        <span className="shrink-0 text-mute [&>svg]:size-[19px] max-[1500px]:[&>svg]:size-[17px]">{icon}</span>
+    <button
+      type="button" onClick={onClick} title={`${label} – Details öffnen`}
+      className="flex min-w-0 flex-col bg-card px-5 py-4 text-left transition-colors hover:bg-raise max-[1500px]:px-4 max-[1500px]:py-3"
+    >
+      <div className="flex items-center gap-2 text-[13px] text-mute">
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        <span className="flex shrink-0 items-center gap-1.5 text-[12px] font-normal text-mute" title={statusText}>
-          <StatusDot status={status} pulse size={8} /><span className="max-[1500px]:sr-only">{statusText}</span>
-        </span>
+        {status !== 'ok' && (
+          <span className="flex shrink-0 items-center gap-1.5 text-[12px]"><StatusDot status={status} pulse size={8} />{statusText}</span>
+        )}
       </div>
-      <div className="mt-1.5 flex items-end gap-2">
-        <div className="min-w-0">
-          <div className="value-xl">{value}</div>
-          <div className="mt-1 flex items-center gap-1.5 whitespace-nowrap">{delta}<span className="label">{deltaNote}</span></div>
-        </div>
-        <Sparkline data={series} color={STATUS_COLOR[status] === C.ok ? C.primary : STATUS_COLOR[status]} height={46} className="ml-auto w-[42%] min-w-[60px] max-[1500px]:w-[34%]" />
-      </div>
+      <div className="value-xl mt-2">{value}</div>
+      <div className="mt-2 flex items-center gap-1.5 whitespace-nowrap">{delta}<span className="label">{deltaNote}</span></div>
     </button>
   );
 }
@@ -123,12 +119,12 @@ export default function OverviewPage() {
   return (
     <div className="scroll-y flex h-full flex-col gap-3 p-3">
       {/* KPI-Leiste */}
-      <div data-tour="kpis" className="grid shrink-0 grid-cols-5 gap-3 max-[1100px]:grid-cols-3">
-        <KpiCard icon={<ClipboardList />} label="Aufträge heute" value={fmtInt(k.ordersToday)} delta={<Delta value={ordersVsPlan(sim)} />} deltaNote="ggü. Plan" series={d.intake} status="ok" onClick={() => setView('orders')} />
-        <KpiCard icon={<Gauge />} label="Durchsatz Aufträge/h" value={fmtInt(k.throughput)} delta={<Delta value={d.throughput.pct} />} deltaNote="ggü. Vorstunde" series={d.sThroughput} status={st.throughput} onClick={() => setView('analytics')} />
-        <KpiCard icon={<CircleCheck />} label="SLA termingerecht" value={fmtPct(k.sla)} delta={<Delta value={d.sla.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" series={d.sSla} status={st.sla} onClick={() => setView('shipping')} />
-        <KpiCard icon={<Cog />} label="Anlagenverfügbarkeit" value={fmtPct(k.availability)} delta={<Delta value={d.availability.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" series={d.sAvail} status={st.availability} onClick={() => setView('automation')} />
-        <KpiCard icon={<Truck />} label="Offene Aufträge" value={fmtInt(k.openOrders)} delta={<Delta value={d.open.pct} goodWhen="down" />} deltaNote="ggü. Vorstunde" series={d.sOpen} status={st.open} onClick={() => setView('orders')} />
+      <div data-tour="kpis" className="grid shrink-0 grid-cols-5 gap-px overflow-hidden rounded-[12px] border border-line bg-line max-[1100px]:grid-cols-3">
+        <KpiCard label="Aufträge heute" value={fmtInt(k.ordersToday)} delta={<Delta value={ordersVsPlan(sim)} />} deltaNote="ggü. Plan" status="ok" onClick={() => setView('orders')} />
+        <KpiCard label="Durchsatz Aufträge/h" value={fmtInt(k.throughput)} delta={<Delta value={d.throughput.pct} />} deltaNote="ggü. Vorstunde" status={st.throughput} onClick={() => setView('analytics')} />
+        <KpiCard label="SLA termingerecht" value={fmtPct(k.sla)} delta={<Delta value={d.sla.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" status={st.sla} onClick={() => setView('shipping')} />
+        <KpiCard label="Anlagenverfügbarkeit" value={fmtPct(k.availability)} delta={<Delta value={d.availability.abs} unit="Pkt." />} deltaNote="ggü. Vorstunde" status={st.availability} onClick={() => setView('automation')} />
+        <KpiCard label="Offene Aufträge" value={fmtInt(k.openOrders)} delta={<Delta value={d.open.pct} goodWhen="down" />} deltaNote="ggü. Vorstunde" status={st.open} onClick={() => setView('orders')} />
       </div>
 
       {/* 3D-Lager + rechte Spalte */}
@@ -258,7 +254,7 @@ export default function OverviewPage() {
               <button
                 type="button"
                 onClick={() => setView('shipping')}
-                className="mt-auto flex items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors hover:bg-[rgb(126_160_214_/_0.06)]"
+                className="mt-auto flex items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors hover:bg-[rgb(237_237_237_/_0.036)]"
                 style={{ borderColor: shipWarn === 'ok' ? 'var(--color-line2)' : `${STATUS_COLOR[shipWarn]}88`, background: shipWarn === 'ok' ? undefined : `${STATUS_COLOR[shipWarn]}14` }}
               >
                 <TriangleAlert className="size-6 shrink-0" style={{ color: shipWarn === 'ok' ? C.mute : STATUS_COLOR[shipWarn] }} aria-hidden />

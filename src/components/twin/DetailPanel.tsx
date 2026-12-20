@@ -65,7 +65,7 @@ function IncidentNote({ assetIds }: { assetIds: string[] }) {
           <button
             type="button"
             onClick={() => { selectIncident(i.id); setView('incidents'); }}
-            className="flex w-full items-start gap-2 rounded-lg border px-2.5 py-2 text-left hover:bg-[rgb(126_160_214_/_0.06)]"
+            className="flex w-full items-start gap-2 rounded-lg border px-2.5 py-2 text-left hover:bg-[rgb(237_237_237_/_0.036)]"
             style={{ borderColor: i.planned ? 'var(--color-line2)' : 'rgb(240 68 82 / 0.5)' }}
           >
             <TriangleAlert className="mt-0.5 size-4 shrink-0" style={{ color: i.planned ? C.maint : C.danger }} aria-hidden />
@@ -186,7 +186,7 @@ function QualityNote({ blockedOnly }: { blockedOnly: boolean }) {
                 <span className="truncate">{f.label}{!blockedOnly && <span className="label ml-1.5">{fmtShare(f.share)}</span>}</span>
                 <span className="tnum shrink-0 font-semibold">{fmtInt(f.count)}</span>
               </div>
-              <div className="mt-0.5 h-1 w-full rounded-full bg-[rgb(126_160_214_/_0.14)]">
+              <div className="mt-0.5 h-1 w-full rounded-full bg-[rgb(237_237_237_/_0.084)]">
                 <div className="h-full rounded-full" style={{ width: `${(f.count / max) * 100}%`, background: f.blocking ? GRADE_COLOR.S : GRADE_COLOR.B }} />
               </div>
             </li>

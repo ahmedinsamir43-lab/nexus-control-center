@@ -34,7 +34,7 @@ function UtilLine({ util, compact }: { util: number; compact?: boolean }) {
   const pct = Math.round(util * 100);
   return (
     <span className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap pl-[15px] text-[12px] text-mute">
-      <span className="relative block h-[5px] w-9 shrink-0 overflow-hidden rounded-full bg-[rgb(126_160_214_/_0.22)]" aria-hidden>
+      <span className="relative block h-[5px] w-9 shrink-0 overflow-hidden rounded-full bg-[rgb(237_237_237_/_0.132)]" aria-hidden>
         <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${pct}%`, background: utilColor(util) }} />
       </span>
       <span className="tnum">{compact ? `${pct} %` : `Auslastung ${pct} %`}</span>

@@ -3,40 +3,42 @@
 @import "@fontsource/barlow-semi-condensed/500.css";
 @import "@fontsource/barlow-semi-condensed/600.css";
 
-/* NEXUS Designsystem – Tokens. Statusfarben sind reserviert und werden nie als Serienfarbe benutzt. */
+/*
+ * NEXUS Designsystem – Tokens (Testfassung nach der unslop-Methode von Damir Sokolovsky, @heydamir).
+ * Flächen, Rahmen und Text kommen aus einer neutralen Graphit-Skala; das NEXUS-Blau ist die einzige
+ * Akzentfarbe und markiert Auswahl und Fokus. Statusfarben sind reserviert und nie Serienfarbe.
+ */
 @theme {
-  --color-bg: #070d18;
-  --color-bg2: #0d1728;
-  --color-card: #111e31;
-  --color-raise: #16263e;
-  --color-line: rgb(126 160 214 / 0.16);
-  --color-line2: rgb(126 160 214 / 0.28);
+  --color-bg: #141415;
+  --color-bg2: #0f0f10;
+  --color-card: #19191b;
+  --color-raise: #232325;
+  --color-line: rgb(237 237 237 / 0.08);
+  --color-line2: rgb(237 237 237 / 0.14);
   --color-primary: #2389ff;
   --color-cyan: #20c8e8;
-  --color-ok: #17c98b;
-  --color-warn: #f5a623;
-  --color-danger: #f04452;
-  --color-maint: #6f8fc4;
-  --color-ink: #f3f6fc;
-  --color-mute: #91a0b7;
-  --color-dim: #5f6f89;
-  /* Kanalfarben (validiert gegen den Kartenhintergrund, CVD-sicher in dieser Reihenfolge) */
+  --color-ok: #4cc38a;
+  --color-warn: #e5a23d;
+  --color-danger: #e5484d;
+  --color-maint: #8a94a6;
+  --color-ink: #ededed;
+  --color-mute: #a1a1a6;
+  --color-dim: #85858b;
+  /* Kanalfarben (CVD-sicher in dieser Reihenfolge) */
   --color-online: #2389ff;
   --color-store: #e24d8b;
   --color-returns: #9887ef;
   --color-transfer: #00a888;
   --font-sans: "Barlow Semi Condensed", "Segoe UI", system-ui, sans-serif;
-  --radius-panel: 14px;
+  --font-weight-semibold: 500;
+  --radius-panel: 12px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html, body, #root { height: 100%; }
 body {
   margin: 0;
-  background:
-    radial-gradient(1200px 600px at 12% -10%, rgb(35 137 255 / 0.13), transparent 60%),
-    radial-gradient(900px 520px at 100% 0%, rgb(32 200 232 / 0.07), transparent 60%),
-    radial-gradient(900px 600px at 0% 100%, rgb(35 137 255 / 0.08), transparent 60%),
-    var(--color-bg);
+  background: var(--color-bg);
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 14px;
@@ -44,58 +46,60 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
-* { scrollbar-width: thin; scrollbar-color: rgb(126 160 214 / 0.3) transparent; }
+* { scrollbar-width: thin; scrollbar-color: rgb(237 237 237 / 0.16) transparent; }
 button { font: inherit; color: inherit; cursor: pointer; }
-:focus-visible { outline: 2px solid var(--color-cyan); outline-offset: 2px; border-radius: 6px; }
+:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 6px; }
 
 @layer components {
   .panel {
     position: relative;
     border-radius: var(--radius-panel);
     border: 1px solid var(--color-line);
-    background: linear-gradient(180deg, rgb(19 33 54 / 0.82), rgb(12 22 38 / 0.82));
-    backdrop-filter: blur(14px);
-    box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 32px -18px rgb(0 0 0 / 0.8);
+    background: var(--color-card);
   }
+  /* Bedienleisten über der 3D-Ansicht: deckende Fläche mit Haarlinie, kein Glaseffekt. */
   .glass {
     border: 1px solid var(--color-line);
-    background: rgb(9 17 30 / 0.78);
-    backdrop-filter: blur(10px);
+    background: rgb(20 20 21 / 0.94);
   }
   .label { color: var(--color-mute); font-size: 12.5px; }
-  .value-xl { font-size: 30px; font-weight: 600; line-height: 1.05; letter-spacing: 0.01em; }
-  .value-lg { font-size: 22px; font-weight: 600; line-height: 1.1; }
+  .value-xl { font-size: 32px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+  .value-lg { font-size: 24px; font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .tnum { font-variant-numeric: tabular-nums; }
   .btn {
-    display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px;
-    border-radius: 8px; border: 1px solid var(--color-line2); background: rgb(22 38 62 / 0.7);
-    font-size: 13px; font-weight: 500; white-space: nowrap; transition: background 0.15s, border-color 0.15s;
+    display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px;
+    border-radius: 8px; border: 1px solid var(--color-line2); background: var(--color-raise);
+    font-size: 13px; font-weight: 500; white-space: nowrap;
+    transition: background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
   }
-  .btn:hover:not(:disabled) { background: rgb(35 137 255 / 0.18); border-color: rgb(35 137 255 / 0.6); }
+  .btn:hover:not(:disabled) { background: #2c2c2f; border-color: rgb(237 237 237 / 0.2); }
+  .btn:active:not(:disabled) { transform: scale(0.98); }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-  .btn-primary { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
-  .btn-primary:hover:not(:disabled) { background: #3f99ff; }
-  .btn-danger { border-color: rgb(240 68 82 / 0.55); color: #ff8b95; }
-  .btn-danger:hover:not(:disabled) { background: rgb(240 68 82 / 0.16); border-color: var(--color-danger); }
-  .btn-on { background: rgb(35 137 255 / 0.22); border-color: var(--color-primary); color: #cfe5ff; }
-  .icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 1px solid transparent; color: var(--color-mute); }
-  .icon-btn:hover { color: var(--color-ink); background: rgb(126 160 214 / 0.12); }
+  /* Hauptaktion auf dunklem Grund: helle Fläche mit dunkler Schrift, das Blau bleibt der Auswahl vorbehalten. */
+  .btn-primary { background: #ededed; border-color: #ededed; color: #141415; }
+  .btn-primary:hover:not(:disabled) { background: #ffffff; border-color: #ffffff; }
+  .btn-danger { border-color: rgb(229 72 77 / 0.5); color: #f08a8d; }
+  .btn-danger:hover:not(:disabled) { background: rgb(229 72 77 / 0.14); border-color: var(--color-danger); }
+  .btn-on { background: #2c2c2f; border-color: rgb(237 237 237 / 0.24); color: var(--color-ink); box-shadow: inset 0 -2px 0 var(--color-primary); }
+  .icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; border: 1px solid transparent; color: var(--color-mute); transition: background-color 0.15s var(--ease-out), color 0.15s var(--ease-out); }
+  .icon-btn:hover { color: var(--color-ink); background: rgb(237 237 237 / 0.08); }
   .row-hover { transition: background 0.12s; }
-  .row-hover:hover { background: rgb(126 160 214 / 0.08); }
+  .row-hover:hover { background: rgb(237 237 237 / 0.05); }
   .tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .tbl th { text-align: left; font-weight: 500; color: var(--color-mute); padding: 7px 10px; border-bottom: 1px solid var(--color-line); white-space: nowrap; position: sticky; top: 0; background: #101c2f; z-index: 1; }
-  .tbl td { padding: 7px 10px; border-bottom: 1px solid rgb(126 160 214 / 0.08); white-space: nowrap; }
+  .tbl th { text-align: left; font-weight: 400; color: var(--color-dim); padding: 8px 10px; border-bottom: 1px solid var(--color-line); white-space: nowrap; position: sticky; top: 0; background: var(--color-card); z-index: 1; }
+  .tbl td { padding: 8px 10px; border-bottom: 1px solid rgb(237 237 237 / 0.05); white-space: nowrap; }
   .tbl tr.clickable { cursor: pointer; }
-  .tbl tr.clickable:hover td { background: rgb(126 160 214 / 0.07); }
+  .tbl tr.clickable:hover td { background: rgb(237 237 237 / 0.04); }
   .tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
   .input {
-    height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--color-line2);
-    background: rgb(9 17 30 / 0.8); color: var(--color-ink); font: inherit; font-size: 13px;
+    height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--color-line2);
+    background: var(--color-bg2); color: var(--color-ink); font: inherit; font-size: 13px;
   }
   select.input { padding-right: 26px; }
   .scroll-y { overflow-y: auto; min-height: 0; }
 }
 
+/* Nur kritische Störungen blinken; alles andere steht ruhig. */
 @keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 .pulse { animation: pulse-soft 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }

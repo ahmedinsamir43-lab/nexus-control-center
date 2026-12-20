@@ -1,12 +1,12 @@
 /** NEXUS-Bildmarke: drei verbundene isometrische Würfel. */
-export function Logo({ size = 40, glow = true }: { size?: number; glow?: boolean }) {
+export function Logo({ size = 40, glow = false }: { size?: number; glow?: boolean }) {
   const cube = (cx: number, cy: number, s: number, key: string) => {
     const h = s * 0.5;
     const top = `${cx},${cy - s} ${cx + s * 0.87},${cy - h} ${cx},${cy} ${cx - s * 0.87},${cy - h}`;
     const left = `${cx - s * 0.87},${cy - h} ${cx},${cy} ${cx},${cy + s} ${cx - s * 0.87},${cy + h}`;
     const right = `${cx + s * 0.87},${cy - h} ${cx},${cy} ${cx},${cy + s} ${cx + s * 0.87},${cy + h}`;
     return (
-      <g key={key} strokeLinejoin="round" stroke="#0a1322" strokeWidth="0.9">
+      <g key={key} strokeLinejoin="round" stroke="#0f0f10" strokeWidth="0.9">
         <polygon points={top} fill="#7cc0ff" />
         <polygon points={left} fill="#2389ff" />
         <polygon points={right} fill="#1256b8" />

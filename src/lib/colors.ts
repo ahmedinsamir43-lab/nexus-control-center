@@ -2,10 +2,10 @@ import type { FlowClass, FlowState, Priority, Status } from '../domain/types';
 
 /** Farbtokens als Hex – für SVG-Diagramme und die 3D-Szene (CSS-Variablen gehen dort nicht). */
 export const C = {
-  bg: '#070d18', bg2: '#0d1728', card: '#111e31', raise: '#16263e',
-  line: 'rgba(126,160,214,0.16)', grid: 'rgba(126,160,214,0.13)', axis: 'rgba(126,160,214,0.34)',
-  primary: '#2389ff', cyan: '#20c8e8', ok: '#17c98b', warn: '#f5a623', danger: '#f04452', maint: '#6f8fc4',
-  ink: '#f3f6fc', mute: '#91a0b7', dim: '#5f6f89',
+  bg: '#141415', bg2: '#0f0f10', card: '#19191b', raise: '#232325',
+  line: 'rgba(237,237,237,0.08)', grid: 'rgba(237,237,237,0.07)', axis: 'rgba(237,237,237,0.2)',
+  primary: '#2389ff', cyan: '#20c8e8', ok: '#4cc38a', warn: '#e5a23d', danger: '#e5484d', maint: '#8a94a6',
+  ink: '#ededed', mute: '#a1a1a6', dim: '#85858b',
 };
 
 export const STATUS_COLOR: Record<Status, string> = { ok: C.ok, warn: C.warn, critical: C.danger, maintenance: C.maint };

@@ -336,7 +336,7 @@ export function Donut({
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg width={size} height={size} role="img" aria-label={segments.map((s) => `${s.label} ${Math.round((s.value / total) * 100)} %`).join(', ')}>
         <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
-          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(126,160,214,0.12)" strokeWidth={thickness} />
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(237,237,237,0.072)" strokeWidth={thickness} />
           {segments.map((s) => {
             const len = (s.value / total) * circ;
             const el = (
@@ -398,7 +398,7 @@ export function RankBars({
               <span className="truncate">{r.label}{r.note && <span className="label ml-1.5">{r.note}</span>}</span>
               <span className="tnum shrink-0 font-semibold">{format(r.value)}</span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-[rgb(126_160_214_/_0.14)]">
+            <div className="h-1.5 w-full rounded-full bg-[rgb(237_237_237_/_0.084)]">
               <div className="h-full rounded-full" style={{ width: `${(r.value / max) * 100}%`, background: r.color ?? color }} />
             </div>
           </button>

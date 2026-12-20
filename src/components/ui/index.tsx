@@ -29,14 +29,14 @@ export function Panel({
   return (
     <section className={cx('panel flex min-h-0 min-w-0 flex-col', className)}>
       {title && (
-        <header className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-2">
-          {icon && <span className="text-mute [&>svg]:size-[18px]">{icon}</span>}
-          <h2 className="truncate text-[15px] font-semibold">{title}</h2>
+        <header className="flex shrink-0 items-center gap-2 px-4 pt-4 pb-2">
+          {icon && <span className="text-dim [&>svg]:size-4 [&>svg]:stroke-[1.5]">{icon}</span>}
+          <h2 className="truncate text-[15px] font-medium">{title}</h2>
           {hint && <span className="label truncate">{hint}</span>}
           {action && <div className="ml-auto flex shrink-0 items-center gap-1.5">{action}</div>}
         </header>
       )}
-      <div className={cx('min-h-0 flex-1 px-4 pb-3.5', !title && 'pt-3.5', bodyClassName)}>{children}</div>
+      <div className={cx('min-h-0 flex-1 px-4 pb-4', !title && 'pt-4', bodyClassName)}>{children}</div>
     </section>
   );
 }
@@ -47,8 +47,8 @@ export function StatusDot({ status, pulse, size = 9 }: { status: Status; pulse?:
   const color = STATUS_COLOR[status];
   return (
     <span
-      className={cx('inline-block shrink-0 rounded-full', pulse && status !== 'ok' && 'pulse')}
-      style={{ width: size, height: size, background: color, boxShadow: `0 0 0 3px ${color}26` }}
+      className={cx('inline-block shrink-0 rounded-full', pulse && status === 'critical' && 'pulse')}
+      style={{ width: size, height: size, background: color }}
       aria-hidden
     />
   );
@@ -70,8 +70,8 @@ export function StatusTag({ status, label }: { status: Status; label?: string })
 export function Badge({ children, color = C.mute, solid }: { children: ReactNode; color?: string; solid?: boolean }) {
   return (
     <span
-      className="inline-flex h-[22px] items-center whitespace-nowrap rounded-md px-2 text-[12px] font-semibold"
-      style={solid ? { background: color, color: '#06101f' } : { background: `${color}24`, color, boxShadow: `inset 0 0 0 1px ${color}55` }}
+      className="inline-flex h-5 items-center whitespace-nowrap rounded-[5px] px-1.5 text-[12px] font-medium"
+      style={solid ? { background: color, color: '#141415' } : { background: `${color}1f`, color }}
     >
       {children}
     </span>
@@ -115,7 +115,7 @@ export function Delta({
   const Icon = flat ? ArrowRight : value > 0 ? ArrowUp : ArrowDown;
   const abs = digits === 0 ? fmtInt(Math.abs(value)) : fmt1(Math.abs(value));
   return (
-    <span className={cx('inline-flex items-center gap-0.5 whitespace-nowrap text-[13px] font-semibold', className)} style={{ color }}>
+    <span className={cx('tnum inline-flex items-center gap-0.5 whitespace-nowrap text-[13px]', className)} style={{ color }}>
       <Icon className="size-[14px]" aria-hidden />
       {flat ? '±' : value > 0 ? '+' : '−'}{abs}{unit ? ` ${unit}` : ''}
     </span>
@@ -169,7 +169,7 @@ export function Meter({
           <span className="tnum shrink-0 text-mute">{right}</span>
         </div>
       )}
-      <div className="relative w-full overflow-hidden rounded-full bg-[rgb(126_160_214_/_0.14)]" style={{ height }} role="meter" aria-valuenow={Math.round(v * 100)} aria-valuemin={0} aria-valuemax={100}>
+      <div className="relative w-full overflow-hidden rounded-full bg-[rgb(237_237_237_/_0.084)]" style={{ height }} role="meter" aria-valuenow={Math.round(v * 100)} aria-valuemin={0} aria-valuemax={100}>
         <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${v * 100}%`, background: color ?? C.primary }} />
         {target !== undefined && <div className="absolute top-0 h-full w-0.5 bg-ink/70" style={{ left: `${target * 100}%` }} />}
       </div>
@@ -177,8 +177,8 @@ export function Meter({
   );
 }
 
-/** Farbe einer Auslastung: bis 90 % blau, darüber orange, ab 97 % rot. */
-export const utilColor = (u: number) => (u >= 0.97 ? C.danger : u >= 0.9 ? C.warn : C.primary);
+/** Farbe einer Auslastung: bis 90 % neutral, darüber orange, ab 97 % rot – Farbe trägt nur die Ausnahme. */
+export const utilColor = (u: number) => (u >= 0.97 ? C.danger : u >= 0.9 ? C.warn : '#9a9aa0');
 
 /* ---------- Bedienelemente ---------- */
 
@@ -192,7 +192,7 @@ export function Segmented<T extends string>({
   ariaLabel?: string;
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-line2 bg-[rgb(9_17_30_/_0.7)] p-0.5" role="group" aria-label={ariaLabel}>
+    <div className="inline-flex rounded-lg border border-line bg-bg2 p-0.5" role="group" aria-label={ariaLabel}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -201,9 +201,10 @@ export function Segmented<T extends string>({
           aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
           className={cx(
-            'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors',
+            'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md transition-colors',
             size === 'sm' ? 'h-6 px-2 text-[12px]' : 'h-7 px-2.5 text-[13px]',
-            o.value === value ? 'bg-primary text-white' : 'text-mute hover:text-ink',
+            // Auswahl als Flächenstufe mit feiner Oberkante – das Blau bleibt Auswahl in Navigation und Diagrammen vorbehalten.
+            o.value === value ? 'bg-raise font-medium text-ink shadow-[inset_0_1px_0_rgb(255_255_255_/_0.08)]' : 'text-mute hover:text-ink',
           )}
         >
           {o.label}
@@ -255,7 +256,7 @@ export function PageHeader({ title, subtitle, children }: { title: string; subti
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
       <div className="min-w-0">
-        <h1 className="text-[20px] font-semibold leading-tight">{title}</h1>
+        <h1 className="text-[24px] font-medium leading-tight">{title}</h1>
         {subtitle && <p className="label">{subtitle}</p>}
       </div>
       <div className="ml-auto flex items-center gap-2">{children}<DemoTag /></div>

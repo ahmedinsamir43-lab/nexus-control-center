@@ -32,29 +32,26 @@ export function Header() {
   };
 
   return (
-    <header className="flex h-[60px] shrink-0 items-center gap-4 border-b border-line bg-[rgb(7_13_24_/_0.7)] px-4 backdrop-blur">
+    <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-bg2 px-4">
       <div className="flex items-center gap-2.5">
-        <Logo size={40} />
-        <span className="text-[24px] font-semibold tracking-[0.02em]">NEXUS</span>
+        <Logo size={28} />
+        <span className="text-[18px] font-medium tracking-[0.04em]">NEXUS</span>
       </div>
-      <div className="h-8 w-px bg-line2" />
+      <div className="h-6 w-px bg-line" />
       <div className="min-w-0 leading-tight">
-        <div className="truncate text-[17px] font-medium">Intralogistics Control Center</div>
+        <div className="truncate text-[14px]">Intralogistics Control Center</div>
         <div className="label truncate">{SITE.name}</div>
       </div>
 
-      <div className="ml-auto flex items-center gap-x-4 text-[14px]">
+      <div className="ml-auto flex items-center gap-x-4 text-[14px] text-mute">
         <span className="flex items-center gap-2" title="Die Anwendung läuft mit simulierten Demo-Daten, nicht mit realen Betriebsdaten.">
           <StatusDot status={running ? 'ok' : 'maintenance'} pulse={false} />
-          <span className="font-medium">{running ? 'Live' : 'Pausiert'}</span>
-          <span className="rounded-md border border-line2 px-1.5 py-px text-[12px] font-medium text-mute">Demo-Daten</span>
+          <span className="text-ink">{running ? 'Live' : 'Pausiert'}</span>
+          <span className="rounded-[5px] border border-line2 px-1.5 py-px text-[12px] text-mute">Demo-Daten</span>
         </span>
-        <span className="hidden h-5 w-px bg-line2 lg:block" />
-        <span className="hidden items-center gap-1.5 lg:flex"><CalendarDays className="size-[17px] text-mute" />{fmtDate(now)}</span>
-        <span className="tnum flex items-center gap-1.5" title="Uhrzeit der Simulation (Demo). Der Standort arbeitet im Zweischichtbetrieb von 06:00 bis 22:00 Uhr; außerhalb dieser Zeit startet die Demo acht Stunden früher in der Spätschicht."><Clock className="size-[17px] text-mute" />{fmtTime(now)}</span>
-        <span className="hidden h-5 w-px bg-line2 xl:block" />
-        <span className="hidden items-center gap-1.5 xl:flex"><Users className="size-[17px] text-mute" />{shift.name} ({pad(shift.from)} – {pad(shift.to)})</span>
-        <span className="hidden h-5 w-px bg-line2 xl:block" />
+                <span className="hidden items-center gap-1.5 lg:flex"><CalendarDays className="size-4 text-dim" strokeWidth={1.5} />{fmtDate(now)}</span>
+        <span className="tnum flex items-center gap-1.5 text-ink" title="Uhrzeit der Simulation (Demo). Der Standort arbeitet im Zweischichtbetrieb von 06:00 bis 22:00 Uhr; außerhalb dieser Zeit startet die Demo acht Stunden früher in der Spätschicht."><Clock className="size-4 text-dim" strokeWidth={1.5} />{fmtTime(now)}</span>
+        <span className="hidden items-center gap-1.5 xl:flex"><Users className="size-4 text-dim" strokeWidth={1.5} />{shift.name} ({pad(shift.from)} – {pad(shift.to)})</span>
         <span className="hidden items-center gap-2 xl:flex" title="Gesamtstatus aller Bereiche">
           <StatusDot status={worst} pulse />
           {worst === 'ok' ? 'Systeme normal' : `${faults} ${faults === 1 ? 'Störung' : 'Störungen'} aktiv`}

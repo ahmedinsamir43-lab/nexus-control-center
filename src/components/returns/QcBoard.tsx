@@ -319,7 +319,7 @@ function InspectionCard({ inspection: x, active, recheck, onSelect }: { inspecti
           <span className="truncate">{x.item.id}</span>
           {recheck && <span className="shrink-0 !text-primary">Nachprüfung</span>}
         </div>
-        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[rgb(126_160_214_/_0.14)]" role="progressbar" aria-label="Fortschritt der Prüfung" aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[rgb(237_237_237_/_0.084)]" role="progressbar" aria-label="Fortschritt der Prüfung" aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-full rounded-full" style={{ width: `${x.progress * 100}%`, background: CHANNEL_COLOR.returns }} />
         </div>
       </button>

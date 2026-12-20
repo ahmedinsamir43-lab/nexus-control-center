@@ -294,7 +294,7 @@ export default function WorkforcePage() {
                   </label>
                 </div>
 
-                <div className="mt-2.5 rounded-lg border border-line bg-[rgb(9_17_30_/_0.5)] px-3 py-2 text-[13px]">
+                <div className="mt-2.5 rounded-lg border border-line bg-[rgb(15_15_16_/_0.5)] px-3 py-2 text-[13px]">
                   {formHint ? (
                     <span className="text-mute">{formHint}</span>
                   ) : (
@@ -371,7 +371,7 @@ export default function WorkforcePage() {
                 ) : (
                   <ul className="space-y-2">
                     {overloadInfo.map(({ row: r, backlog, incident, donor, staffDriven, gain, unit }) => (
-                      <li key={r.zone} className="rounded-lg border border-line bg-[rgb(9_17_30_/_0.5)] px-3 py-2">
+                      <li key={r.zone} className="rounded-lg border border-line bg-[rgb(15_15_16_/_0.5)] px-3 py-2">
                         <div className="flex items-center gap-2">
                           <StatusDot status={r.status === 'ok' ? 'warn' : r.status} />
                           <button type="button" className="truncate text-[14px] font-semibold hover:text-primary" title={`${r.name} im 3D-Lager öffnen`} onClick={() => openZone(r.zone)}>

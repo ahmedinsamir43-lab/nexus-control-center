@@ -17,8 +17,8 @@ export function TwinScene({ showFlow, onTraceProgress }: { showFlow: boolean; on
 
   return (
     <>
-      <color attach="background" args={['#060b15']} />
-      <fog attach="fog" args={['#060b15', 230, 620]} />
+      <color attach="background" args={['#0d0d0f']} />
+      <fog attach="fog" args={['#0d0d0f', 230, 620]} />
       <hemisphereLight args={['#bcd6ff', '#0a1322', 1.15]} />
       <directionalLight position={[-70, 140, 60]} intensity={2.1} color="#ffffff" />
       <directionalLight position={[90, 60, -80]} intensity={0.7} color="#5aa9ff" />
